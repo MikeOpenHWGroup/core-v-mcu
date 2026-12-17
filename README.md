@@ -91,7 +91,12 @@ Unit](https://github.com/pulp-platform/riscv-dbg).
 ```
 $ make sw
 ```
-The resulting header files are located in ./sw
+The resulting header files are located in ./sw/inc
+
+The uDMA header files are not generated.
+They are maintained by hand in ./sw/udma, and `make sw` copies them to ./sw/inc.
+The User Manual (./docs/doc-src) is the specification of the uDMA CSRs,
+so any change to it must also be made in these header files.
 
 ## Running Modelsim/Questasim
 

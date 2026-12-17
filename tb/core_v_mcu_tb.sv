@@ -76,7 +76,7 @@ module core_v_mcu_tb;
    initial forever #(BAUD_CLK_PERIOD/2) uart_clk=~uart_clk;
    initial forever #(REF_CLK_PERIOD/2) ref_clk = ~ref_clk;
 
-   GD25Q128B # (.initfile("mem_init/cli.txt"))
+   serial_NOR_flash # (.initfile("mem_init/cli.txt"))
    qspi (
 	 .sclk(io_out_o[16]),
 	 .si(io_out_o[14]),

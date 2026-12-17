@@ -1,10 +1,15 @@
 # Copyright 2021 OpenHW Group
+# Copyright 2026 Eclipse Foundation
 # Solderpad Hardware License, Version 2.1, see LICENSE.md for details.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
 # Directory where generated hdr files go
 HDR_DIR=inc
 CSV_MIRROR_DIR=csv-mirror/
+
+# The uDMA hdr files are maintained by hand, not generated, and are copied to HDR_DIR
+UDMA_HDR_DIR=udma
+UDMA_HDR_FILES=$(addprefix ${HDR_DIR}/,$(notdir $(wildcard ${UDMA_HDR_DIR}/*.h)))
 
 DEF_FILES=../rtl/includes/pulp_soc_defines.svh\
 					../rtl/includes/pulp_peripheral_defines.svh\
@@ -17,6 +22,7 @@ SRCS=$(shell find ../rtl -name '*.csv' -print)
 $(info ${SRCS})
 HDR_FILES=${HDR_DIR}/core-v-mcu-config.h
 HDR_FILES+=$(addprefix ${HDR_DIR}/,$(notdir $(SRCS:.csv=.h)))
+HDR_FILES+=${UDMA_HDR_FILES}
 $(info ${HDR_FILES})
 
 
@@ -38,6 +44,10 @@ ${HDR_DIR}/core-v-mcu-config.h:	${DEF_FILES}
 					--perdef-json ../perdef.json\
 					--cvmcu-h $@
 
+
+${UDMA_HDR_FILES}: ${HDR_DIR}/%.h : ${UDMA_HDR_DIR}/%.h
+			@mkdir -p ${HDR_DIR}
+			cp $< $@
 
 ${HDR_DIR}/%.h : ${CSV_MIRROR_DIR}/%.csv
 			@mkdir -p ${HDR_DIR}
