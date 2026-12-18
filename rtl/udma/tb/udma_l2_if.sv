@@ -93,12 +93,15 @@ interface udma_l2_if
     end
   end
 
-  // A write request must hold its payload until granted.
+  // A request must stay up, with a stable payload, until granted.
+  logic        prev_ro_wait = 1'b0;
+  logic [31:0] prev_ro_addr = '0;
   logic        prev_wo_wait = 1'b0;
   logic [67:0] prev_wo = '0;
 
   always @(posedge clk) begin : protocol_checks
     if (!rst_n) begin
+      prev_ro_wait <= 1'b0;
       prev_wo_wait <= 1'b0;
     end else begin
       if (ro_req) begin
@@ -111,10 +114,16 @@ interface udma_l2_if
         if (wo_addr[1:0] != 2'b00) protocol_error("unaligned write address");
         if (wo_wen) protocol_error("write port requests a read");
       end
+      if (prev_ro_wait) begin
+        if (!ro_req) protocol_error("read request dropped before grant");
+        else if (ro_addr != prev_ro_addr) protocol_error("read address not stable");
+      end
       if (prev_wo_wait) begin
         if (!wo_req) protocol_error("write request dropped before grant");
         else if ({wo_addr, wo_wdata, wo_be} != prev_wo) protocol_error("write payload not stable");
       end
+      prev_ro_wait <= ro_req & ~ro_gnt;
+      prev_ro_addr <= ro_addr;
       prev_wo_wait <= wo_req & ~wo_gnt;
       prev_wo      <= {wo_addr, wo_wdata, wo_be};
     end
