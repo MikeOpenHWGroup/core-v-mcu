@@ -28,9 +28,14 @@ class i2c_test extends udma_test_base;
   endtask
 
   task run_port(int i);
+    int unsigned lengths [5] = '{127, 128, 129, 130, 254};
     write_read(i, 20, 8'h00, 1, 0);
     write_read(i, 16, 8'h37, 16, 1);
     write_read(i, 33, 8'hF8, 12, 3);  // the target's pointer wraps
+    // Repeat counts on both sides of 128, and the largest one, 255. That allows 254 bytes of write
+    // data after the pointer, or 256 bytes of read data, as the last read is a separate command.
+    foreach (lengths[k]) write_read(i, 16, 8'($urandom), lengths[k], k % 4);
+    env.i2c_run(i, udma_env::i2c_read_cmds(16, Target, 8'h55, 256), 256, 1);
     missing_target(i);
     write_read(i, 300, 8'h80, 3, 2);  // divider wider than 8 bits
     status_register(i);

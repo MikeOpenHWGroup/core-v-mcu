@@ -75,7 +75,7 @@ The tests are in `rtl/udma/tests`:
 | `csr_test` | Every register of all ten blocks, clock gating, peripheral reset and unmapped slots |
 | `uart_test` | TX and RX, all data widths, parity, stop bits, polled receive and parity errors |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes |
-| `i2c_test` | Writes, reads with repeated START, and a target that does not answer |
+| `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, and a target that does not answer |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 
 The seed sets the data, the clock periods, the L2 grant delays
