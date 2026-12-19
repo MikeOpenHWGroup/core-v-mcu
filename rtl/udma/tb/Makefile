@@ -35,8 +35,15 @@ FAULTS := apb_rdata:csr_test event_extra:csr_test \
           l2_rdata:qspi_test l2_wdata:qspi_test flash_io:qspi_test event_drop:qspi_test \
           l2_rdata:i2c_test l2_wdata:i2c_test i2c_read:i2c_test event_drop:i2c_test
 
+# Each patch puts one bug into a copy of the RTL.
+PATCHES := $(sort $(wildcard $(TB_DIR)/mutants/*.patch))
+MUTANTS := $(patsubst $(TB_DIR)/mutants/%.patch,%,$(PATCHES))
+
+# -f never asks questions, and refuses a patch whose bug is already in the RTL.
+PATCH := LC_ALL=C patch -f -p1 -F0
+
 VFLAGS := --binary --timing --no-sched-zero-delay --assert --timescale 1ns/1ps \
-          --top-module udma_tb_top --x-initial unique --x-assign unique -j $(JOBS) -O3
+          --top-module udma_tb_top --x-initial unique --x-assign unique -O3
 ifeq ($(WAVES),1)
 OBJ    := $(BUILD)/obj_waves
 VFLAGS += --trace-fst --trace-structs
@@ -52,17 +59,22 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
                      $(REPO_ROOT)/rtl/includes -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
 # Every run needs a fresh result, so the per-run rules depend on this empty target.
-.PHONY: help build test ci faults clean FORCE
+.PHONY: help build test ci faults mutants refresh-mutants clean FORCE
 FORCE:
 
 # One result file per run. Make can build them in parallel; see the ci and faults recipes.
 CI_RESULTS    := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(BUILD)/$(t).$(s).result))
 FAULT_RESULTS := $(foreach f,$(FAULTS),$(BUILD)/fault.$(subst :,.,$(f)).result)
+MUTANT_RESULTS := $(foreach m,$(MUTANTS),$(BUILD)/mutants/$(m).result)
 
-# $(call run_sim,<test>,<seed>,<fault>,<log>,<extra plusargs>) runs the simulator and sets the
-# shell variable "status" to 0 if the run passed: a clean exit, TEST_PASS, and no TEST_FAIL.
+# Results on the unmodified RTL. Faults always use seed 1, so it is needed whatever CI_SEEDS is.
+BASE_RESULTS := $(sort $(CI_RESULTS) $(foreach t,$(TESTS),$(BUILD)/$(t).1.result))
+
+# $(call run_sim,<test>,<seed>,<fault>,<log>,<extra plusargs>,<simulator>) runs a simulation and
+# sets the shell variable "status" to 0 if it passed: a clean exit, TEST_PASS, and no TEST_FAIL.
+# The last argument defaults to $(SIM).
 define run_sim
-$(SIM) +TEST=$(1) +FAULT=$(3) +verilator+seed+$(2) +verilator+rand+reset+2 $(5) > $(4) 2>&1; \
+$(or $(6),$(SIM)) +TEST=$(1) +FAULT=$(3) +verilator+seed+$(2) +verilator+rand+reset+2 $(5) > $(4) 2>&1; \
 status=$$?; \
 if [ $$status -eq 0 ] && grep -q '^TEST_PASS' $(4) && ! grep -q '^TEST_FAIL' $(4); \
 then status=0; else status=1; fi
@@ -73,8 +85,10 @@ help:
 	@echo "make test TEST=<name> [SEED=<n>]  run one test; WAVES=1 writes build/<name>.<n>.fst"
 	@echo "make ci                           run every test with seeds $(CI_SEEDS)"
 	@echo "make faults                       check that injected faults are caught"
+	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
+	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
 	@echo "make clean                        remove the build directory"
-	@echo "Add -j<n> to ci or faults to run <n> simulations at once."
+	@echo "Add -j<n> to ci, faults or mutants to run <n> jobs at once."
 	@echo "Tests: $(TESTS)"
 
 build: $(SIM)
@@ -83,7 +97,8 @@ build: $(SIM)
 # Verilator leaves the binary untouched if nothing changed, so touch it to mark it up to date.
 $(SIM): $(SRCS) $(TB_DIR)/Makefile
 	@mkdir -p $(OBJ)
-	+cd $(REPO_ROOT) && $(VERILATOR) $(VFLAGS) -Mdir $(OBJ) -o udma_sim -f rtl/udma/tb/udma_tb.f
+	+cd $(REPO_ROOT) && $(VERILATOR) $(VFLAGS) -j $(JOBS) -Mdir $(OBJ) -o udma_sim \
+	  -f rtl/udma/tb/udma_tb.f
 	@touch $@
 
 # $(filter 1,$(WAVES)) is empty unless WAVES=1, so $(if ...) adds +WAVES only then.
@@ -95,7 +110,7 @@ test: $(SIM)
 
 # Static pattern rule: the stem $* is "<test>.<seed>", split by $(basename) and $(suffix).
 # The recipe never fails, so every run completes and the ci recipe can report them all.
-$(CI_RESULTS): $(BUILD)/%.result: $(SIM) FORCE
+$(BASE_RESULTS): $(BUILD)/%.result: $(SIM) FORCE
 	@$(call run_sim,$(basename $*),$(subst .,,$(suffix $*)),none,$(BUILD)/$*.log); \
 	if [ $$status -eq 0 ]; \
 	then printf 'PASS  %-16s seed %s\n' $(basename $*) $(subst .,,$(suffix $*)); \
@@ -103,32 +118,105 @@ $(CI_RESULTS): $(BUILD)/%.result: $(SIM) FORCE
 	       $(BUILD)/$*.log; \
 	fi > $@
 
-# Here the stem is "<fault>.<test>". A fault counts as caught only if a checker reported it.
-$(FAULT_RESULTS): $(BUILD)/fault.%.result: $(SIM) FORCE
+# Here the stem is "<fault>.<test>". A fault counts as caught only if a checker reported it, and
+# only if the test passes without the fault.
+$(FAULT_RESULTS): $(BUILD)/fault.%.result: $(BASE_RESULTS)
 	@$(call run_sim,$(subst .,,$(suffix $*)),1,$(basename $*),$(BUILD)/fault.$*.log); \
-	if grep -q '^TEST_FAIL' $(BUILD)/fault.$*.log; \
+	if grep -q '^FAIL' $(BUILD)/$(subst .,,$(suffix $*)).1.result; \
+	then printf 'INVALID %-12s %-10s the test fails without the fault\n' $(basename $*) \
+	       $(subst .,,$(suffix $*)); \
+	elif grep -q '^TEST_FAIL' $(BUILD)/fault.$*.log; \
 	then printf 'CAUGHT  %-12s %-10s %s\n' $(basename $*) $(subst .,,$(suffix $*)) \
 	       "$$(grep -m1 'ERROR' $(BUILD)/fault.$*.log | cut -c1-110)"; \
 	else printf 'MISSED  %-12s %-10s see %s\n' $(basename $*) $(subst .,,$(suffix $*)) \
 	       $(BUILD)/fault.$*.log; \
 	fi > $@
 
-# $^ is the list of result files; $(CI_RESULTS:.result=.log) is the matching list of logs.
-ci: $(CI_RESULTS)
-	@cat $^
+# Build one mutant from patched copies of the files that its patch names. The copies replace the
+# originals in the file list, and come first so that Verilator does not search for the originals.
+# Then run the ci tests until one fails, leaving out those that fail on the unmodified RTL.
+$(MUTANT_RESULTS): $(BUILD)/mutants/%.result: $(TB_DIR)/mutants/%.patch $(BASE_RESULTS)
+	@dir=$(BUILD)/mutants/$*; mkdir -p $$dir; cd $(REPO_ROOT) || exit 1; \
+	files=$$(sed -n 's|^+++ b/||p' $<); \
+	cp --parents $$files $$dir; \
+	printf "$$dir/%s\n" $$files > $$dir/mutant.f; \
+	printf '%s\n' $$files | grep -vxFf - rtl/udma/tb/udma_tb.f >> $$dir/mutant.f; \
+	result=MISSED; info='no test failed'; skipped=0; \
+	if ! $(PATCH) -s -d $$dir < $< > $$dir/patch.log 2>&1; \
+	then result=STALE; info='the patch does not apply'; \
+	elif ! $(VERILATOR) $(VFLAGS) -j 1 -Mdir $$dir/obj -o udma_sim -f $$dir/mutant.f \
+	         > $$dir/build.log 2>&1; \
+	then result=BROKEN; info="does not compile, see $$dir/build.log"; \
+	else \
+	  for seed in $(CI_SEEDS); do for test in $(TESTS); do \
+	    if grep -q '^FAIL' $(BUILD)/$$test.$$seed.result; \
+	    then skipped=$$((skipped + 1)); continue; fi; \
+	    log=$$dir/$$test.$$seed.log; \
+	    $(call run_sim,$$test,$$seed,none,$$log,,$$dir/obj/udma_sim); \
+	    if [ $$status -ne 0 ]; then \
+	      result=CAUGHT; \
+	      info="$$test seed $$seed: $$(grep -m1 -E 'ERROR|%Error' $$log | cut -c1-90)"; \
+	      break 2; \
+	    fi; \
+	  done; done; \
+	fi; \
+	[ $$skipped -eq 0 ] || info="$$info ($$skipped runs left out)"; \
+	printf '%-7s %-25s %s\n' $$result $* "$$info" > $@
+
+# A patch must apply at its recorded line numbers, or it could land in similar code elsewhere.
+# This writes one line per patch that does not.
+$(BUILD)/patches.result: FORCE
+	@mkdir -p $(BUILD)
+	@for p in $(PATCHES); do \
+	  if ! out=$$($(PATCH) --dry-run -d $(REPO_ROOT) < $$p 2>&1); \
+	  then echo "STALE  $$(basename $$p)  does not apply, recreate it"; \
+	  elif echo "$$out" | grep -q offset; \
+	  then echo "MOVED  $$(basename $$p)  run make refresh-mutants"; \
+	  fi; \
+	done > $@
+
+# Rewrite each patch that applies at other line numbers, and print it for review.
+# sed keeps the header, which is everything before the first "--- a/" line.
+refresh-mutants: $(BUILD)/patches.result
+	@cd $(REPO_ROOT) || exit 1; \
+	for name in $$(sed -n 's/^MOVED  \(.*\)\.patch .*/\1/p' $<); do \
+	  p=$(TB_DIR)/mutants/$$name.patch; dir=$(BUILD)/refresh/$$name; mkdir -p $$dir; \
+	  files=$$(sed -n 's|^+++ b/||p' $$p); \
+	  cp --parents $$files $$dir; \
+	  $(PATCH) -s -d $$dir < $$p || exit 1; \
+	  { sed '/^--- a\//,$$d' $$p; \
+	    for f in $$files; do diff -u --label a/$$f --label b/$$f $$f $$dir/$$f; done; \
+	  } > $$dir/new.patch; \
+	  cp $$dir/new.patch $$p; \
+	  echo "REFRESHED  $$name.patch"; sed -n '/^--- a\//,$$p' $$p; echo; \
+	done
+	@! grep '^STALE' $<
+
+# $(CI_RESULTS:.result=.log) is the list of logs that matches the list of result files.
+ci: $(CI_RESULTS) $(BUILD)/patches.result
+	@cat $(CI_RESULTS)
 	@echo
 	@echo "Known issues seen (not counted as failures):"
 	@grep -h '^KNOWN_ISSUE' $(CI_RESULTS:.result=.log) | sed 's/ ([0-9]* mismatches)//' | sort -u
 	@grep -h '^NOTE' $(CI_RESULTS:.result=.log) | sort -u || true
 	@echo
-	@failed=$$(cat $^ | grep -c '^FAIL'); \
-	echo "CI: $$failed failed of $(words $^) runs"; \
-	[ $$failed -eq 0 ]
+	@cat $(BUILD)/patches.result
+	@failed=$$(cat $(CI_RESULTS) | grep -c '^FAIL'); \
+	outdated=$$(grep -c . $(BUILD)/patches.result); \
+	echo "Mutant patches: $$outdated out of date of $(words $(PATCHES))"; \
+	echo "CI: $$failed failed of $(words $(CI_RESULTS)) runs"; \
+	[ $$failed -eq 0 ] && [ $$outdated -eq 0 ]
 
 faults: $(FAULT_RESULTS)
 	@cat $^
-	@missed=$$(cat $^ | grep -c '^MISSED'); \
-	echo "Faults missed: $$missed"; \
+	@missed=$$(cat $^ | grep -vc '^CAUGHT'); \
+	echo "Faults: $$missed not caught of $(words $^)"; \
+	[ $$missed -eq 0 ]
+
+mutants: $(MUTANT_RESULTS)
+	@cat $^
+	@missed=$$(cat $^ | grep -vc '^CAUGHT'); \
+	echo "Mutants: $$missed not caught of $(words $^)"; \
 	[ $$missed -eq 0 ]
 
 clean:

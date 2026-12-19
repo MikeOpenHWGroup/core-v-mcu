@@ -1,0 +1,26 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.5
+#
+# The receiver samples at the end of each bit, not the middle.
+--- a/rtl/udma/udma_uart/rtl/udma_uart_rx.sv
++++ b/rtl/udma/udma_uart/rtl/udma_uart_rx.sv
+@@ -236,7 +236,7 @@
+ 					baud_cnt <= 'h0;
+ 					bit_done <= 1'b1;
+ 				end
+-				else if(start_bit && (baud_cnt == {1'b0,cfg_div_i[15:1]}))
++				else if(start_bit && (baud_cnt == cfg_div_i))
+ 				begin
+ 					baud_cnt <= 'h0;
+ 					bit_done <= 1'b1;

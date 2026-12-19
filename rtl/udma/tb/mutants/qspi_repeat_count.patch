@@ -1,0 +1,26 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.5
+#
+# SPI_CMD_RPT runs its loop too few times.
+--- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
++++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
+@@ -446,7 +446,7 @@
+                             if(s_first_replay)
+                             begin
+                                 s_update_rpt = 1'b1;
+-                                s_rpt_num = r_rpt_num - 1;
++                                s_rpt_num = r_rpt_num >> 1;
+                             end
+                         end
+                     end

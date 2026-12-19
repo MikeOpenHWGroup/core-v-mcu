@@ -1,0 +1,26 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.5
+#
+# The LSB-first setting is ignored.
+--- a/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
++++ b/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
+@@ -196,7 +196,7 @@
+     end
+ 
+     always_comb begin : proc_index
+-        if(r_lsbfirst)
++        if(1'b0)
+             s_bit_index = r_bit_offset + r_counter_bits;
+         else    
+             s_bit_index = r_bit_offset + r_bitsword - r_counter_bits;

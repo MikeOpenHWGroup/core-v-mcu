@@ -1,0 +1,26 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.5
+#
+# An unaligned 32-bit TX read at byte offset 2 takes the wrong half of the second word.
+--- a/rtl/udma/udma_core/rtl/core/udma_tx_channels.sv
++++ b/rtl/udma/udma_core/rtl/core/udma_tx_channels.sv
+@@ -488,7 +488,7 @@
+                     else if(r_is_na)
+                     begin
+                         if     (r_addr[1:0] == 2'b01) s_data[31:24] = l2_rdata_i[7:0];
+-                        else if(r_addr[1:0] == 2'b10) s_data[31:16] = l2_rdata_i[15:0];
++                        else if(r_addr[1:0] == 2'b10) s_data[31:16] = l2_rdata_i[31:16];
+                         else                          s_data[31:8]  = l2_rdata_i[23:0]; //(r_addr[1:0] == 2'b11)
+                     end
+                     else

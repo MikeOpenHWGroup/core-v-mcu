@@ -24,9 +24,11 @@ Run these in `rtl/udma/tb`:
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | Builds, then runs every test with three fixed seeds. Fails if any run fails. |
+| `make ci` | Builds, then runs every test with three fixed seeds. Fails if any run fails, or if a mutant patch is out of date. |
 | `make test TEST=<name> SEED=<n>` | Builds, then runs one test and prints its log. |
 | `make faults` | Builds, then injects faults and checks that each one is caught. |
+| `make mutants` | Puts known bugs into copies of the RTL, one at a time, and checks that a test fails. |
+| `make refresh-mutants` | Updates the mutant patches whose RTL lines have moved. |
 | `make build` | Only compiles the testbench. |
 | `make clean` | Removes `build/`, which holds all output. |
 | `make help` | Lists the targets and tests. |
@@ -39,7 +41,7 @@ These variables can be set on the command line:
 | `SEED` | `1` | The seed that `make test` uses |
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
-| `CI_SEEDS` | `1 2 3` | The seeds that `make ci` uses |
+| `CI_SEEDS` | `1 2 3` | The seeds that `make ci` and `make mutants` use |
 | `JOBS` | number of CPUs (`nproc`) | Threads that Verilator uses to compile the testbench |
 | `VERILATOR` | `verilator` | The Verilator executable |
 
@@ -57,10 +59,11 @@ Everything goes in `build/`:
 
 A run passes only if the simulator exits cleanly, prints `TEST_PASS`, and does not print `TEST_FAIL`.
 For `make faults`, a fault counts as caught only if a checker reported it with `TEST_FAIL`.
+If the test already fails without the fault, the result is `INVALID`.
 
 ### Running in parallel
 
-Each run of `make ci` and `make faults` is a separate Make target,
+Each run of `make ci` and `make faults`, and each mutant, is a separate Make target,
 so `make -j<n> ci` runs up to `<n>` simulations at once.
 Make runs one at a time unless you add `-j`.
 Choose `<n>` to suit the machine, and leave room for other users on a shared one.
@@ -101,6 +104,53 @@ To reproduce a run from `make`, pass the same seed plusargs that it does:
 ```
 build/obj/udma_sim +TEST=uart_test +verilator+seed+2 +verilator+rand+reset+2 +TRACE
 ```
+
+## Mutants
+
+`make faults` corrupts signals at the edges of the DUT, which shows that the checkers work.
+`make mutants` asks a harder question: if the RTL had this bug, would `make ci` fail?
+
+Each patch in `mutants/` puts one bug into a copy of the RTL under `build/mutants/`.
+The RTL itself is never changed.
+Patches named `pr<number>_...` bring back bugs that were fixed by that pull request.
+Each mutant gets its own build, then runs the `make ci` tests until one fails:
+
+| Result | Meaning |
+| --- | --- |
+| `CAUGHT` | A test failed. The line shows which one, and its first error. |
+| `MISSED` | Every test passed, so the testbench has a gap. |
+| `STALE` | The patch no longer applies, because the RTL has changed. |
+| `BROKEN` | The patched RTL does not compile. |
+
+Tests that fail on the unmodified RTL are left out, because they would "catch" every mutant.
+The target fails unless every mutant is caught.
+
+To add a mutant, change a copy of the RTL file and save the difference as `mutants/<name>.patch`,
+with paths relative to the repository root (`a/rtl/...` and `b/rtl/...`).
+Start the file with the license header and a comment that says what the bug is.
+
+### Keeping the mutants up to date
+
+`make ci` does not run the mutants, but it does check that every patch still fits the RTL.
+It fails if one does not:
+
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `MOVED` | The patch applies, but not at its recorded line numbers. | Run `make refresh-mutants`, and check that each patch it prints still changes the intended code. |
+| `STALE` | The patch does not apply. | Recreate the bug in the new RTL, using the comment in the patch as the guide. |
+
+When the RTL or the testbench changes:
+
+- **Any RTL change:** update the patches that no longer fit in the same pull request.
+- **A bug fix:** add a test that fails without the fix,
+  and a `pr<number>_...` mutant that brings the bug back.
+  The mutant is usually the fix in reverse.
+- **A new feature:** add mutants for it along with its tests.
+- **Before merging:** run `make mutants` for any change to the uDMA RTL or this testbench.
+  Only this shows patches that are `BROKEN`, and bugs that the tests no longer catch.
+- **Deleting a mutant:** do this only if its feature is gone or no test could detect the bug,
+  and give the reason in the commit message.
+  Never delete one just because it is `MISSED`.
 
 ## Known issues
 

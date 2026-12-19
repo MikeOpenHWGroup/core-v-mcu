@@ -1,0 +1,32 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.5
+#
+# Fixed by PR #382: quad LSB-first receive puts every nibble three bits too high.
+--- a/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
++++ b/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
+@@ -246,10 +246,10 @@
+         begin
+             if(r_lsbfirst)
+             begin
+-                s_data_rx[s_bit_index-3] = spi_sdi0_i;
+-                s_data_rx[s_bit_index-2] = spi_sdi1_i;
+-                s_data_rx[s_bit_index-1] = spi_sdi2_i;
+-                s_data_rx[s_bit_index]   = spi_sdi3_i;
++                s_data_rx[s_bit_index]   = spi_sdi0_i;
++                s_data_rx[s_bit_index+1] = spi_sdi1_i;
++                s_data_rx[s_bit_index+2] = spi_sdi2_i;
++                s_data_rx[s_bit_index+3] = spi_sdi3_i;
+             end
+             else
+             begin
