@@ -611,10 +611,10 @@ module udma_spim_ctrl
 
                 udma_rx_data_o       = rx_data_i;
                 udma_rx_data_valid_o = r_is_dummy ? 1'b0 : rx_data_valid_i;
-                rx_data_ready_o      = udma_rx_data_ready_i;
+                rx_data_ready_o      = udma_rx_data_ready_i | r_is_dummy;
             end
             /*
-	    WAIT_ADDR:
+            WAIT_ADDR:
             begin
                 if(udma_cmd_valid_i)
                 begin
@@ -622,7 +622,7 @@ module udma_spim_ctrl
                     state_next       = IDLE;
                 end
             end
-	    */
+            */
             WAIT_CHECK:
             begin
                 if(rx_done_i)

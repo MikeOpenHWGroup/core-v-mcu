@@ -15,7 +15,7 @@
 # Only the low 8 bits of the clock divider are used.
 --- a/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
 +++ b/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
-@@ -139,7 +139,7 @@
+@@ -145,7 +145,7 @@
          end
          else if (~|cnt || !ena_i || scl_sync)
          begin

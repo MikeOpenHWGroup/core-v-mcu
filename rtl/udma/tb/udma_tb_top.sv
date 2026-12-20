@@ -23,6 +23,7 @@
 `include "pulp_peripheral_defines.svh"
 
 module udma_tb_top;
+  import udma_types_pkg::SpiDeviceCs;
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
 
@@ -34,6 +35,11 @@ module udma_tb_top;
   logic    sys_clk = 1'b0;
   logic    periph_clk = 1'b0;
   logic    rst_n = 1'b1;
+
+  // The models stay in reset until the reset sequence is over, because the random power-up values
+  // can look like bus activity.
+  logic    model_rst_n;
+  assign   model_rst_n = rst_n & reset_done;
   bit      clocks_on = 1'b0;
 
   initial begin : sys_clk_gen
@@ -46,9 +52,9 @@ module udma_tb_top;
     forever #(periph_period / 2) periph_clk = ~periph_clk;
   end
 
-  udma_tb_apb_if apb_if   (.clk(sys_clk), .rst_n(rst_n));
-  udma_l2_if    l2_if    (.clk(sys_clk), .rst_n(rst_n));
-  udma_event_if event_if (.clk(sys_clk), .rst_n(rst_n));
+  udma_tb_apb_if apb_if   (.clk(sys_clk), .rst_n(model_rst_n));
+  udma_l2_if    l2_if    (.clk(sys_clk), .rst_n(model_rst_n));
+  udma_event_if event_if (.clk(sys_clk), .rst_n(model_rst_n));
 
   udma_env env = new();
 
@@ -125,12 +131,13 @@ module udma_tb_top;
     initial env.uart_vif[i] = vif;
   end
 
-  // Each QSPI port has one flash, on the chip select with the port's own number.
+  // Each QSPI port has a flash, on the chip select with the port's own number, and an SPI device.
   for (genvar i = 0; i < 2; i++) begin : gen_qspi
     localparam int unsigned Clk = `PERIO_QSPIM0_CLK + i * `PERIO_QSPIM_NPORTS;
     localparam int unsigned Csn = `PERIO_QSPIM0_CSN0 + i * `PERIO_QSPIM_NPORTS;
     localparam int unsigned Io = `PERIO_QSPIM0_DATA0 + i * `PERIO_QSPIM_NPORTS;
     udma_flash_if vif ();
+    udma_spi_if   spi_vif (.rst_n(model_rst_n));
     wire [3:0] io;
     for (genvar k = 0; k < 4; k++) begin : gen_io
       pullup (io[k]);
@@ -156,12 +163,18 @@ module udma_tb_top;
     );
     assign vif.peek_data = i_flash.mem[vif.peek_addr];
     initial env.flash_vif[i] = vif;
+
+    assign spi_vif.sclk = perio_out[Clk];
+    assign spi_vif.cs_n = perio_out[Csn+int'(SpiDeviceCs)];
+    assign spi_vif.mosi = io[0];
+    assign io[1]        = spi_vif.cs_n ? 1'bz : spi_vif.miso;
+    initial env.spi_vif[i] = spi_vif;
   end
 
   for (genvar i = 0; i < 2; i++) begin : gen_i2c
     localparam int unsigned Scl = `PERIO_I2CM0_SCL + i * `PERIO_I2CM_NPORTS;
     localparam int unsigned Sda = `PERIO_I2CM0_SDA + i * `PERIO_I2CM_NPORTS;
-    udma_i2c_if vif (.clk(sys_clk), .rst_n(rst_n));
+    udma_i2c_if vif (.clk(sys_clk), .rst_n(model_rst_n));
     assign vif.dut_scl_o  = perio_out[Scl];
     assign vif.dut_scl_oe = perio_oe[Scl];
     assign vif.dut_sda_o  = perio_out[Sda];
@@ -218,6 +231,7 @@ module udma_tb_top;
     #200ns;
     @(posedge sys_clk);
     #1ns rst_n = 1'b1;
+    reset_done = 1'b1;
   endtask
 
   initial begin : main

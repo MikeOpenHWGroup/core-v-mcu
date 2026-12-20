@@ -15,7 +15,7 @@
 # Receive commands of more than 256 words are cut short.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
-@@ -689,7 +689,7 @@
+@@ -723,7 +723,7 @@
                  if (rx_size_i == 0)
                      r_counter_hi   <= 'h0;
                  else

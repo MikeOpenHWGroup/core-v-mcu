@@ -26,7 +26,46 @@ class qspi_test extends udma_test_base;
       run_port(0);
       run_port(1);
     join
+    stalled_l2();
     env.wait_idle(20000);
+  endtask
+
+  // The receive FIFO fills while L2 accepts no writes, so the SPI clock must stop. The hold is long
+  // enough for the rest of each transfer to arrive if it does not.
+  task stalled_l2();
+    logic [31:0] cfg;
+    logic [23:0] addr;
+    for (int unsigned mode3 = 0; mode3 < 2; mode3++) begin
+      cfg  = udma_env::qspi_cfg(2, mode3[0]);
+      addr = {8'($urandom), 8'($urandom), 8'h00};
+      fork
+        program_page(0, cfg, addr, 256, QspiPacked, 1'b1, 0);
+        program_page(1, cfg, addr, 256, QspiPacked, 1'b1, 0);
+      join
+      fork
+        hold_l2_writes(12000);
+        read_data(0, cfg, addr, 256, QspiPacked, 1'b1, 0);
+        read_data(1, cfg, addr, 256, QspiPacked, 1'b1, 0);
+      join
+      fork
+        hold_l2_writes(30000);
+        full_duplex(0, cfg, 128, QspiPacked, 0);
+        full_duplex(1, cfg, 128, QspiPacked, 0);
+      join
+      // Slow reads and writes: either direction can make the other wait.
+      env.l2_vif.grant_percent = 2;
+      fork
+        full_duplex(0, cfg, 64, QspiPacked, 0);
+        full_duplex(1, cfg, 64, QspiPacked, 0);
+      join
+      env.l2_vif.grant_percent = 70;
+    end
+  endtask
+
+  task hold_l2_writes(int unsigned cycles);
+    env.l2_vif.hold_wo = 1'b1;
+    env.wait_cycles(cycles);
+    env.l2_vif.hold_wo = 1'b0;
   endtask
 
   task run_port(int i);
@@ -52,6 +91,9 @@ class qspi_test extends udma_test_base;
       read_data(i, cfg, addr + 24'd5, 7, QspiBytes, 1'b1, 2);
       // Unaligned 32-bit accesses, which the uDMA splits in two
       read_data(i, cfg, addr, 32, QspiPacked, 1'b1, 1);
+
+      full_duplex(i, cfg, 64, QspiPacked, 0);
+      full_duplex(i, cfg, 13, QspiBytes, 1);
 
       erase_sector(i, cfg, addr);
       read_data(i, cfg, addr, 16, QspiPacked, 1'b0, 0);
@@ -111,6 +153,15 @@ class qspi_test extends udma_test_base;
     if (quad) body.push_back(udma_env::qspi_dummy(8));
     body.push_back(udma_env::qspi_data(4'h7, quad, layout, n));
     env.qspi_frame(i, cfg, body, none, n, layout, misalign);
+  endtask
+
+  // Send and receive n bytes at the same time, with the SPI device.
+  task full_duplex(int i, logic [31:0] cfg, int unsigned n, qspi_layout_e layout,
+                   int unsigned misalign);
+    word_q_t body;
+    body.push_back(udma_env::qspi_data(4'hC, 1'b0, layout, n));
+    env.qspi_frame(i, cfg, body, udma_env::random_bytes(n), n, layout, misalign,
+                   int'(udma_types_pkg::SpiDeviceCs));
   endtask
 
   task erase_sector(int i, logic [31:0] cfg, logic [23:0] addr);

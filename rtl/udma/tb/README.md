@@ -77,8 +77,8 @@ The tests are in `rtl/udma/tests`:
 | --- | --- |
 | `csr_test` | Every register of all ten blocks, clock gating, peripheral reset and unmapped slots |
 | `uart_test` | TX and RX, all data widths, parity, stop bits, polled receive and parity errors |
-| `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes |
-| `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, and a target that does not answer |
+| `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
+| `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 
 The seed sets the data, the clock periods, the L2 grant delays
@@ -93,9 +93,28 @@ Tests only start activity. The scoreboard predicts the result and does the check
   and compares what the DUT writes to L2 with what the peripheral models sent.
 - Every L2 access must belong to an active channel and have the next expected address.
 - Every event must be predicted, and every predicted event must happen.
+- The I2C model checks that SDA is stable for at least 50 ns before SCL rises.
+  This is the shortest setup time that any I2C mode up to Fast-mode Plus allows.
 - At the end of a test, nothing may be left over, and the flash contents must match.
 
 Tests directly check only register values, such as the UART's `DATA` register.
+
+### Checks inside the DUT
+
+`udma_checks.sv` uses `bind` to attach checks to signals inside the DUT, so the RTL is not edited.
+A failed check is an ordinary error: it fails the test, and the message names the instance.
+
+| Where | What is checked |
+| --- | --- |
+| Arbiters | One grant at a time, only to a requester, and nobody is granted twice while another requester waits |
+| TX and RX channels | A waiting channel is served within a fixed number of cycles, not counting those in which the L2 withholds its grant |
+| TX channels | Read data goes back to the channel that asked, in order, and only when that channel can take it |
+| RX channels | One channel is accepted at a time, and only while it offers data |
+| TX FIFOs (`io_tx_fifo`) | Never overflow, never request more than they have room for, and hold each request until its grant |
+| Clock-crossing FIFOs (`udma_dc_fifo`) | Data comes out complete, in order, and is held until accepted |
+| I2C receive | Data is held until accepted |
+| UART receive | Data is lost only if the overflow error is raised |
+| QSPI receive | Data is never lost, because the SPI clock stops while the FIFO is full |
 
 To debug a failure, run the simulator directly with the plusargs listed in `udma_tb_top.sv`,
 and add `+TRACE`. This prints register writes and L2 accesses.
@@ -170,14 +189,17 @@ The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a se
 
 - L2 grants are random, but read data always comes one cycle after the grant.
   The TX channel logic needs that fixed latency.
-- Verilator has no X or Z values, so undriven signals are only noticed where a test looks for them.
+- Simulation is two-state: an uninitialized or undriven signal has a random 0 or 1, not X.
+  It is only noticed if a check fails because of it, and that can depend on the seed.
+  Verilator handles `1'bz` on simple tristate nets, such as the QSPI data lines.
+  Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO, camera and filter have register checks only, with no data transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - `REG_CFG_EVT` is checked as a register, but event matching on `event_data_i` is not tested.
 - These are not tested:
   - continuous mode
   - UART overflow
-  - QSPI repeat, check, wait, full-duplex and `SETUP_UCA`/`SETUP_UCS` commands
-  - QSPI chip selects other than the one wired to each flash
+  - QSPI repeat, check, wait and `SETUP_UCA`/`SETUP_UCS` commands, and LSB first
+  - QSPI chip selects other than those wired to each flash and to the SPI device (chip select 3)
   - I2C arbitration loss and clock stretching
 - There is no functional or code coverage yet.

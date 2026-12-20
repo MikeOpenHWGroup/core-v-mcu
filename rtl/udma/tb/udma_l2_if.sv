@@ -49,6 +49,7 @@ interface udma_l2_if
   // Grant control
   int unsigned grant_percent = 70;
   bit          hold_ro = 1'b0;  // withhold every read grant
+  bit          hold_wo = 1'b0;  // withhold every write grant
   logic        allow_ro = 1'b0;
   logic        allow_wo = 1'b0;
 
@@ -59,12 +60,12 @@ interface udma_l2_if
   // Protocol errors are counted here and collected by the scoreboard.
   int unsigned protocol_errors = 0;
 
-  assign ro_gnt = ro_req & allow_ro & ~hold_ro;
+  assign ro_gnt = ro_req & allow_ro;
   assign wo_gnt = wo_req & allow_wo;
 
   always @(posedge clk) begin : grant_gen
-    allow_ro <= #(Skew) ($urandom_range(99) < grant_percent);
-    allow_wo <= #(Skew) ($urandom_range(99) < grant_percent);
+    allow_ro <= #(Skew) ($urandom_range(99) < grant_percent) && !hold_ro;
+    allow_wo <= #(Skew) ($urandom_range(99) < grant_percent) && !hold_wo;
   end
 
   function automatic logic [31:0] read_word(logic [20:0] addr);

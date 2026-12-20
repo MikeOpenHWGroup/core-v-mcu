@@ -165,6 +165,7 @@ class udma_scoreboard;
   virtual udma_uart_if  uart_vif [2];
   virtual udma_i2c_if   i2c_vif [2];
   virtual udma_flash_if flash_vif [2];
+  virtual udma_spi_if   spi_vif [2];
 
   realtime periph_period;
 
@@ -191,6 +192,8 @@ class udma_scoreboard;
   udma_flash_ref          flash_ref [2];
   byte_q_t                qspi_frame [2];     // bytes sent since chip select fell
   bit                     qspi_selected [2];
+  bit                     qspi_to_spi [2];    // the frame is for the SPI device, not the flash
+  byte_q_t                spi_expected [2];   // bytes the SPI device should receive
   bit                     i2c_started [2];    // predicted bus state
 
   int unsigned bytes_to_l2 = 0;
@@ -218,6 +221,7 @@ class udma_scoreboard;
       channels.push_back(i2c_tx[i]);
       flash_ref[i] = new();
       qspi_selected[i] = 1'b0;
+      qspi_to_spi[i]   = 1'b0;
       i2c_started[i]   = 1'b0;
     end
     foreach (expected_events[i]) begin
@@ -326,6 +330,16 @@ class udma_scoreboard;
         end else begin
           exp = uart_tx_expected[i].pop_front();
           check_eq($sformatf("UART%0d transmitted character", i), {24'b0, got}, {24'b0, exp});
+        end
+      end
+      while (spi_vif[i].received.size() != 0) begin
+        logic [7:0] got, exp;
+        got = spi_vif[i].received.pop_front();
+        if (spi_expected[i].size() == 0) begin
+          tb_error($sformatf("SPI device %0d received unexpected byte 0x%02h", i, got));
+        end else begin
+          exp = spi_expected[i].pop_front();
+          check_eq($sformatf("SPI device %0d received byte", i), {24'b0, got}, {24'b0, exp});
         end
       end
       while (i2c_vif[i].observed.size() != 0) begin
@@ -527,16 +541,30 @@ class udma_scoreboard;
           qspi_frame[i].delete();
           qspi_selected[i] = 1'b1;
           rx_idx           = 0;
+          qspi_to_spi[i]   = (cmd[1:0] == SpiDeviceCs);
           // Each flash is wired to the chip select with its instance number.
-          if (int'(cmd[1:0]) != i) tb_error($sformatf("QSPI%0d: no device on this CS", i));
+          if (int'(cmd[1:0]) != i && !qspi_to_spi[i]) begin
+            tb_error($sformatf("QSPI%0d: no device on this CS", i));
+          end
         end
         4'h2: push_frame(i, {16'h0, cmd[15:0]}, int'(cmd[20:16]) + 1);
         4'h6: predict_qspi_tx_data(i, cmd);
         4'h7: predict_qspi_rx_data(i, cmd, rx_idx);
+        4'hC: begin
+          if (!qspi_to_spi[i] || cmd[26]) begin
+            tb_error($sformatf("QSPI%0d: this full-duplex command is not modelled", i));
+          end
+          predict_qspi_tx_data(i, cmd);
+          predict_qspi_rx_data(i, cmd, rx_idx);
+        end
         4'h9: begin
           if (cmd[0]) expected_events[4*(IdQspi+i)+3]++;
           if (!cmd[1] && qspi_selected[i]) begin
-            flash_ref[i].finish(qspi_frame[i]);
+            if (qspi_to_spi[i]) begin
+              foreach (qspi_frame[i][k]) spi_expected[i].push_back(qspi_frame[i][k]);
+            end else begin
+              flash_ref[i].finish(qspi_frame[i]);
+            end
             qspi_selected[i] = 1'b0;
           end
         end
@@ -584,7 +612,8 @@ class udma_scoreboard;
     for (int unsigned w = 0; w < words; w++) begin
       word = '0;
       for (int unsigned b = 0; b < bits / 8; b++) begin
-        word = {word[23:0], flash_ref[i].response(qspi_frame[i], rx_idx)};
+        word = {word[23:0], qspi_to_spi[i] ? spi_response(rx_idx) :
+                                             flash_ref[i].response(qspi_frame[i], rx_idx)};
         rx_idx++;
       end
       beat |= word << ((w % wpb) * (32 / wpb));
@@ -622,6 +651,11 @@ class udma_scoreboard;
         if (verbose) tb_error($sformatf("UART%0d: %0d characters never transmitted", i,
                                         uart_tx_expected[i].size()));
       end
+      if (spi_expected[i].size() != 0) begin
+        idle = 1'b0;
+        if (verbose) tb_error($sformatf("SPI device %0d: %0d bytes never received", i,
+                                        spi_expected[i].size()));
+      end
       if (i2c_expected[i].size() != 0) begin
         idle = 1'b0;
         if (verbose) tb_error($sformatf("I2C%0d: %0d bus items never seen", i,
@@ -651,6 +685,8 @@ class udma_scoreboard;
                  {24'b0, flash_ref[i].mem[a]});
       end
       check_eq($sformatf("UART%0d frame errors", i), uart_vif[i].frame_errors, 0);
+      check_eq($sformatf("SPI device %0d frame errors", i), spi_vif[i].frame_errors, 0);
+      check_eq($sformatf("I2C%0d SDA setup time errors", i), i2c_vif[i].setup_errors, 0);
     end
     check_eq("L2 protocol errors", l2_vif.protocol_errors, 0);
     tb_info($sformatf("traffic: %0d bytes written to L2, %0d bytes of L2 reads", bytes_to_l2,

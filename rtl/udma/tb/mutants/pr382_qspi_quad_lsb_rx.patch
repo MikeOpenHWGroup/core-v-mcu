@@ -15,7 +15,7 @@
 # Fixed by PR #382: quad LSB-first receive puts every nibble three bits too high.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
-@@ -246,10 +246,10 @@
+@@ -247,10 +247,10 @@
          begin
              if(r_lsbfirst)
              begin

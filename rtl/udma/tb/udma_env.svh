@@ -27,6 +27,7 @@ class udma_env;
   virtual udma_event_if  event_vif;
   virtual udma_uart_if   uart_vif [2];
   virtual udma_flash_if  flash_vif [2];
+  virtual udma_spi_if    spi_vif [2];
   virtual udma_i2c_if    i2c_vif [2];
 
   udma_scoreboard sb;
@@ -48,6 +49,7 @@ class udma_env;
     sb.event_vif = event_vif;
     sb.uart_vif  = uart_vif;
     sb.flash_vif = flash_vif;
+    sb.spi_vif   = spi_vif;
     sb.i2c_vif   = i2c_vif;
   endfunction
 
@@ -195,9 +197,9 @@ class udma_env;
   endfunction
 
   // Run one chip-select frame and wait for its end-of-transfer event.
-  // body holds the commands between SOT and EOT.
+  // body holds the commands between SOT and EOT. cs is the chip select: the flash's by default.
   task qspi_frame(int i, logic [31:0] cfg, word_q_t body, byte_q_t tx, int unsigned rx_bytes,
-                  qspi_layout_e layout, int unsigned misalign);
+                  qspi_layout_e layout, int unsigned misalign, int cs = -1);
     word_q_t     cmds;
     byte_q_t     cmd_bytes;
     logic [31:0] channel_cfg;
@@ -207,7 +209,7 @@ class udma_env;
     channel_cfg = (layout == QspiPacked) ? 32'h4 : 32'h0;
 
     cmds.push_back(cfg);
-    cmds.push_back({4'h1, 26'h0, 2'(i)});  // SOT: flash i is on chip select i
+    cmds.push_back({4'h1, 26'h0, 2'(cs < 0 ? i : cs)});  // SOT
     foreach (body[k]) cmds.push_back(body[k]);
     cmds.push_back(32'h9000_0001);         // EOT with event
     foreach (cmds[k]) for (int b = 0; b < 4; b++) cmd_bytes.push_back(cmds[k][8*b +: 8]);
@@ -227,7 +229,7 @@ class udma_env;
       n++;
     end
     if (sb.actual_events[eot] < target) tb_error($sformatf("QSPI%0d: no end-of-transfer", i));
-    if (rx_bytes != 0) wait_channel(sb.qspi_rx[i], 2000);
+    if (rx_bytes != 0) wait_channel(sb.qspi_rx[i], 20000);
     wait_cycles(20);
   endtask
 
@@ -248,7 +250,7 @@ class udma_env;
       n++;
     end
     if (sb.i2c_expected[i].size() != 0) tb_error($sformatf("I2C%0d: command list stalled", i));
-    if (rx_bytes != 0) wait_channel(sb.i2c_rx[i], 2000);
+    if (rx_bytes != 0) wait_channel(sb.i2c_rx[i], 20000);
     wait_cycles(200);
   endtask
 

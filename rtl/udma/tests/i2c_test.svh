@@ -24,7 +24,35 @@ class i2c_test extends udma_test_base;
       run_port(0);
       run_port(1);
     join
+    late_bytes();
     env.wait_idle(20000);
+  endtask
+
+  // L2 grants one access at a time, further apart than the bytes on the bus, which take about 630
+  // peripheral clock cycles. The controller must then wait between bytes, and continue at any
+  // point of its clock divider's period.
+  task late_bytes();
+    bit done = 1'b0;
+    env.l2_vif.grant_percent = 100;
+    fork
+      begin
+        fork
+          write_read(0, 16, 8'($urandom), 128, 0);
+          write_read(1, 16, 8'($urandom), 128, 0);
+        join
+        done = 1'b1;
+      end
+      while (!done) begin
+        env.l2_vif.hold_ro = 1'b1;
+        env.l2_vif.hold_wo = 1'b1;
+        #($urandom_range(760, 700) * env.sb.periph_period);
+        env.wait_cycles(1);
+        env.l2_vif.hold_ro = 1'b0;
+        env.l2_vif.hold_wo = 1'b0;
+        env.wait_cycles(1);
+      end
+    join
+    env.l2_vif.grant_percent = 70;
   endtask
 
   task run_port(int i);

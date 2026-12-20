@@ -15,7 +15,7 @@
 # The LSB-first setting is ignored.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
-@@ -196,7 +196,7 @@
+@@ -197,7 +197,7 @@
      end
  
      always_comb begin : proc_index

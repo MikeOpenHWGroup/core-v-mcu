@@ -75,6 +75,14 @@ package udma_tb_pkg;
     if (error_count <= 50) $display("[%0t] ERROR: %s", $realtime, msg);
   endfunction
 
+  // Errors from the checks inside the DUT. Until the reset sequence is over, the random power-up
+  // values can look like activity.
+  bit reset_done = 1'b0;
+
+  function automatic void dut_error(string msg);
+    if (reset_done) tb_error(msg);
+  endfunction
+
   function automatic void tb_info(string msg);
     $display("[%0t] %s", $realtime, msg);
   endfunction

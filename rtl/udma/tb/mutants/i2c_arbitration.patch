@@ -15,7 +15,7 @@
 # Arbitration loss is not detected.
 --- a/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
 +++ b/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
-@@ -295,7 +295,7 @@
+@@ -301,7 +301,7 @@
          if (sw_rst_i)
            al_o <= 1'b0;
          else

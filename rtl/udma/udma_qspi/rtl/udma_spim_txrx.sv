@@ -87,6 +87,7 @@ module udma_spim_txrx
 	logic        s_tx_clken; 
 	logic        s_rx_clken; 
 	logic        r_rx_clken;
+	logic        s_rx_stall;
 
     logic        r_tx_is_last;
     logic        r_rx_is_last;
@@ -268,6 +269,11 @@ module udma_spim_txrx
     assign s_clken = s_is_ful ? s_tx_clken : (s_tx_clken | s_rx_clken);
 
     assign s_spi_mode = s_tx_driving ? s_tx_mode : s_rx_mode;
+
+    // Stop the SPI clock before the last beat of a word that the receiver of the data cannot take.
+    // In full duplex TX provides the clock, so it stops too.
+    assign s_rx_stall = (rx_state == RX_RECEIVE) & r_rx_clken & s_bits_done & s_transf_done &
+                        ~rx_data_ready_i & (~r_is_ful | (tx_state == TX_SEND));
 
     assign s_bits_done   = (r_counter_bits   == r_bitsword);
     assign s_transf_done = (r_counter_transf == r_wordtransf);
@@ -480,6 +486,20 @@ module udma_spim_txrx
   				end
     		end
     	endcase // tx_state
+
+        if (s_rx_stall && (tx_state == TX_SEND))
+        begin
+            tx_state_next      = tx_state;
+            tx_data_ready_o    = 1'b0;
+            tx_done_o          = 1'b0;
+            s_tx_clken         = 1'b0;
+            s_tx_sample_in     = 1'b0;
+            s_tx_shift_reg     = r_tx_shift_reg;
+            s_tx_is_last       = r_tx_is_last;
+            s_tx_sample_hi     = 1'b0;
+            s_tx_sample_bits   = 1'b0;
+            s_tx_sample_transf = 1'b0;
+        end
     
     end
 
@@ -585,6 +605,20 @@ module udma_spim_txrx
                 end
     		end
     	endcase // rx_state
+
+        if (s_rx_stall)
+        begin
+            rx_state_next      = rx_state;
+            rx_data_valid_o    = 1'b0;
+            rx_done_o          = 1'b0;
+            s_rx_clken         = 1'b0;
+            s_sample_rx_in     = 1'b0;
+            s_rx_shift_reg     = r_rx_shift_reg;
+            s_rx_is_last       = r_rx_is_last;
+            s_rx_sample_hi     = 1'b0;
+            s_rx_sample_bits   = 1'b0;
+            s_rx_sample_transf = 1'b0;
+        end
     
     end
 
@@ -636,7 +670,7 @@ module udma_spim_txrx
         end
         else
         begin
-        	r_rx_clken     <= s_rx_clken;
+        	r_rx_clken     <= s_rx_clken | s_rx_stall;
             // Start each receive command from zero so narrow words carry no bits of the previous one
             if (s_sample_rx_in)
                 r_rx_shift_reg <= 'h0;

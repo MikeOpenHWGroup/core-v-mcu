@@ -137,6 +137,12 @@ module udma_i2c_bus_ctrl
             cnt    <= 16'h0;
             clk_en <= 1'b1;
         end
+        else if (ena_i && (CS == S_IDLE) && cmd_valid_i)
+        begin
+            // A new command gets a full first phase, whenever it arrives
+            cnt    <= clk_cnt_i;
+            clk_en <= 1'b0;
+        end
         else if (~|cnt || !ena_i || scl_sync)
         begin
             cnt    <= clk_cnt_i;

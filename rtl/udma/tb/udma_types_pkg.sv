@@ -24,6 +24,15 @@ package udma_types_pkg;
     logic       nack;  // level of the acknowledge bit
   } bus_item_t;
 
+  // Each QSPI port has a flash on the chip select with the port's number, and a full-duplex SPI
+  // device on this one.
+  localparam logic [1:0] SpiDeviceCs = 2'd3;
+
+  // Byte n of every frame that the SPI device sends.
+  function automatic logic [7:0] spi_response(int unsigned n);
+    return 8'(n * 29 + 195);
+  endfunction
+
   // L2 storage. It is a class because Verilator compares every variable of a virtual interface on
   // every time step, which is far too slow for an array of this size.
   class udma_l2_mem;

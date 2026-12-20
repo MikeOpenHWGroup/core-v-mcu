@@ -44,7 +44,9 @@ rtl/udma/tb/udma_tb_apb_if.sv
 rtl/udma/tb/udma_l2_if.sv
 rtl/udma/tb/udma_uart_if.sv
 rtl/udma/tb/udma_i2c_if.sv
+rtl/udma/tb/udma_spi_if.sv
 rtl/udma/tb/udma_misc_ifs.sv
 rtl/udma/tb/udma_tb_pkg.sv
+rtl/udma/tb/udma_checks.sv
 rtl/udma/tests/udma_tests_pkg.sv
 rtl/udma/tb/udma_tb_top.sv

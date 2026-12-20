@@ -86,11 +86,17 @@ The DC FIFO asserts the dst_valid_o (valid) signal to indicate that valid data i
 **Push operation**
 
 The DC FIFO asserts the src_ready_o (ready) signal when there is available space to accept incoming data. When an active src_valid_i (valid) signal is received, the data is written into the FIFO.
-The src_ready_o signal is kept asserted as long as the FIFO has space for more data. If the DC FIFO is full, the push operation will be stalled until the FIFO has empty space and the valid line is high.
+The src_ready_o signal is kept asserted as long as the FIFO has space for more data. When the DC FIFO is full, it de-asserts src_ready_o and does not accept data until it has space again.
 A module transmitting the data to DC FIFO should drive the valid signal low to indicate data lines should not be read.
 
 During QSPI data transmit operation, the TX DC FIFO is read internally by the QSPI to transmit data to an external device and written by the TX FIFO. Similarly during QSPI command  transmit operation, the Command DC FIFO is read internally by the QSPI to transmit command to an external device and written by the command FIFO.
 During QSPI receive (Rx) operation, the RX DC FIFO is written internally by the QSPI with the data received from the external device and read by the uDMA core.
+
+When the RX DC FIFO has no room for the next word, the uDMA QSPI stops the SPI clock before the last bit of that word, keeping chip select asserted.
+The clock restarts when the FIFO has room again, and no data is lost.
+The FIFO signals that it is full while up to two entries are still free.
+If the RX channel is disabled, or RX_SIZE is smaller than the SPI transfer, the clock stays stopped until software enables the channel or resets the peripheral.
+Devices that limit how long the clock may stop, or chip select may stay low, need shorter transfers or a slower SPI clock.
 
 Dual-clock (DC) FIFOs are transparent to users.
 
@@ -495,8 +501,8 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 +----------------------+--------+------------------------------------------------------------------------------------+
 | LSB                  | 26:26  | Bit ordering of received data:                                                     |
 |                      |        |                                                                                    |
-|                      |        | - 0x0: Data is LSB-first                                                           |
-|                      |        | - 0x1: Data is MSB-first                                                           |
+|                      |        | - 0x0: Data is MSB-first                                                           |
+|                      |        | - 0x1: Data is LSB-first                                                           |
 +----------------------+--------+------------------------------------------------------------------------------------+
 | CHECK_TYPE           | 25:24  | Comparison mode:                                                                   |
 |                      |        |                                                                                    |
@@ -522,8 +528,8 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 +----------------------+--------+---------------------------------------------------------------+
 | LSB                  | 26:26  | Bit ordering of data:                                         |
 |                      |        |                                                               |
-|                      |        | - 0x0: Transmit/receive data LSB first                        |
-|                      |        | - 0x1: Transmit/receive data MSB first                        |
+|                      |        | - 0x0: Transmit/receive data MSB first                        |
+|                      |        | - 0x1: Transmit/receive data LSB first                        |
 +----------------------+--------+---------------------------------------------------------------+
 | WORD_PER_TRANSF      | 22:21  | Words received per uDMA access:                               |
 |                      |        |                                                               |
