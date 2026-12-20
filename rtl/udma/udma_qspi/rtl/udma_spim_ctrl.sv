@@ -18,7 +18,7 @@
 // Description:    SPI Master with full QPI support                           //
 //                                                                            //
 // logs:                                                                      //
-// 		   14/12/2018: removed unreachable state WAIT_ADDR                    //
+//         14/12/2018: removed unreachable state WAIT_ADDR                    //
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 `include "udma_spim_defines.sv"
@@ -83,7 +83,7 @@ module udma_spim_ctrl
     output logic   [1:0]                  status_o
 );
 
-    enum logic [2:0] {IDLE,WAIT_DONE,WAIT_CHECK,WAIT_EVENT,DO_REPEAT,WAIT_CYCLE,CLEAR_CS /*,WAIT_ADDR*/ } state,state_next;
+    enum logic [2:0] {IDLE,WAIT_DONE,WAIT_CHECK,WAIT_EVENT,DO_REPEAT,WAIT_CYCLE,CLEAR_CS} state,state_next;
 
     enum logic [1:0] {STAT_NONE,STAT_CHECK,STAT_EOL} s_status,r_status;
     logic r_cfg_cpol;
@@ -613,16 +613,6 @@ module udma_spim_ctrl
                 udma_rx_data_valid_o = r_is_dummy ? 1'b0 : rx_data_valid_i;
                 rx_data_ready_o      = udma_rx_data_ready_i | r_is_dummy;
             end
-            /*
-            WAIT_ADDR:
-            begin
-                if(udma_cmd_valid_i)
-                begin
-                    udma_cmd_ready_o = 1'b0;
-                    state_next       = IDLE;
-                end
-            end
-            */
             WAIT_CHECK:
             begin
                 if(rx_done_i)

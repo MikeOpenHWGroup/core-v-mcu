@@ -15,7 +15,7 @@
 # Chip select 3 also selects device 2.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
-@@ -811,8 +811,10 @@
+@@ -801,8 +801,10 @@
                          spi_csn1_o <= 1'b0;
                      2'b10:
                          spi_csn2_o <= 1'b0;
