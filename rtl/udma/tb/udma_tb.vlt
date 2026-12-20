@@ -33,3 +33,22 @@ lint_off -rule COMBDLY        -file "*rtl/vendor/*"
 // slow the simulation down, and iterates them until they settle.
 lint_off -rule UNOPTFLAT      -file "*rtl/udma/udma_core/*"
 lint_off -rule UNOPTFLAT      -file "*rtl/udma/udma_filter/*"
+
+// Undriven signals that nothing depends on, waived one by one so that any new one stops the build.
+// The eFPGA channel is not built, because N_FPGA is 0.
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'efpga_data_tx_valid_o'*"
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'efpga_data_tx_o'*"
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'efpga_data_rx_ready_o'*"
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'efpga_setup_o'*"
+// Pads that are inputs or belong to the I2S, which is not built. Output-only pads have no output
+// enable either: pad_control.sv sets it to 1. The bit lists are exact, so other bits still count.
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'perio_out_o'[46:36,29:26,3,1]*"
+lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'perio_oe_o'[46:36,30:26,17:13,8:0]*"
+// Only the 9 linear channels use this array. The 3 external channels use r_in_addr.
+lint_off -rule UNDRIVEN -file "*/udma_tx_channels.sv" -match "*'s_curr_addr'[251:189]*"
+// Left unconnected in udma_filter.sv. The output size comes from a register.
+lint_off -rule UNDRIVEN -file "*/udma_filter_bincu.sv" -match "*'output_datasize_o'*"
+// The stream unit is unfinished. udma_subsystem.sv ties every channel's stream setting to 0, so it
+// never runs. Remove these two before enabling streams.
+lint_off -rule UNDRIVEN -file "*/udma_stream_unit.sv" -match "*'in_stream_ready_o'*"
+lint_off -rule UNDRIVEN -file "*/udma_stream_unit.sv" -match "*'r_datasize'*"

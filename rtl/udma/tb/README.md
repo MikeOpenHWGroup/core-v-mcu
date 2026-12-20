@@ -191,6 +191,8 @@ The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a se
   The TX channel logic needs that fixed latency.
 - Simulation is two-state: an uninitialized or undriven signal has a random 0 or 1, not X.
   It is only noticed if a check fails because of it, and that can depend on the seed.
+  The build does stop on a signal that nothing drives (`UNDRIVEN`),
+  apart from those waived, with reasons, in `udma_tb.vlt`.
   Verilator handles `1'bz` on simple tristate nets, such as the QSPI data lines.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO, camera and filter have register checks only, with no data transfers.

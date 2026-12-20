@@ -43,7 +43,8 @@ MUTANTS := $(patsubst $(TB_DIR)/mutants/%.patch,%,$(PATCHES))
 PATCH := LC_ALL=C patch -f -p1 -F0
 
 VFLAGS := --binary --timing --no-sched-zero-delay --assert --timescale 1ns/1ps \
-          --top-module udma_tb_top --x-initial unique --x-assign unique -O3
+          --top-module udma_tb_top --x-initial unique --x-assign unique -O3 \
+          -Wwarn-UNDRIVEN
 ifeq ($(WAVES),1)
 OBJ    := $(BUILD)/obj_waves
 VFLAGS += --trace-fst --trace-structs

@@ -167,7 +167,7 @@ class udma_scoreboard;
   virtual udma_flash_if flash_vif [2];
   virtual udma_spi_if   spi_vif [2];
 
-  realtime periph_period;
+  realtime periph_period = 0;  // set by udma_tb_top
 
   // When set, channel traffic is not predicted. Used by csr_test, which starts channels only to
   // read back their registers.
