@@ -454,8 +454,8 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 +----------------------+--------+------------------------------------------------------------------+
 | KEEP_CHIP_SELECT     | 1:1    | Chip select behavior after EOT:                                  |
 |                      |        |                                                                  |
-|                      |        | - 0x0: Keep chip select asserted                                 |
-|                      |        | - 0x1: De-assert (clear) all chip selects                        |
+|                      |        | - 0x0: De-assert (clear) all chip selects                        |
+|                      |        | - 0x1: Keep chip select asserted                                 |
 +----------------------+--------+------------------------------------------------------------------+
 | EVENT_GEN            | 0:0    | EOT event generation:                                            |
 |                      |        |                                                                  |

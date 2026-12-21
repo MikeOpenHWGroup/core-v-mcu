@@ -93,6 +93,14 @@ class udma_channel;
   endfunction
 endclass
 
+// The flash commands that the reference model knows
+typedef enum logic [7:0] {
+  FlashWriteStatus = 8'h01, FlashPageProgram = 8'h02, FlashRead = 8'h03,
+  FlashWriteDisable = 8'h04, FlashReadStatus1 = 8'h05, FlashWriteEnable = 8'h06,
+  FlashFastRead = 8'h0B, FlashSectorErase = 8'h20, FlashQuadPageProgram = 8'h32,
+  FlashReadStatus2 = 8'h35, FlashQuadOutputRead = 8'h6B, FlashReadId = 8'h9F
+} flash_cmd_e;
+
 // Reference model of a serial flash, used to predict what each command returns.
 class udma_flash_ref;
   logic [7:0] mem [int unsigned];
@@ -109,16 +117,16 @@ class udma_flash_ref;
   function logic [7:0] response(byte_q_t bytes_out, int unsigned idx);
     if (bytes_out.size() == 0) return 8'hFF;
     case (bytes_out[0])
-      8'h05: return {6'b0, wel, 1'b0};
-      8'h35: return {6'b0, qe, 1'b0};
-      8'h9F: begin
+      FlashReadStatus1: return {6'b0, wel, 1'b0};
+      FlashReadStatus2: return {6'b0, qe, 1'b0};
+      FlashReadId: begin
         case (idx % 3)
           0:       return 8'hC8;
           1:       return 8'h40;
           default: return 8'h18;
         endcase
       end
-      8'h03, 8'h0B, 8'h6B: return read(address(bytes_out) + idx);
+      FlashRead, FlashFastRead, FlashQuadOutputRead: return read(address(bytes_out) + idx);
       default: return 8'hFF;
     endcase
   endfunction
@@ -133,13 +141,13 @@ class udma_flash_ref;
     int unsigned base;
     if (b.size() == 0) return;
     case (b[0])
-      8'h06: wel = 1'b1;
-      8'h04: wel = 1'b0;
-      8'h01: if (wel) begin
+      FlashWriteEnable: wel = 1'b1;
+      FlashWriteDisable: wel = 1'b0;
+      FlashWriteStatus: if (wel) begin
         qe  = (b.size() > 2) ? b[2][1] : 1'b0;
         wel = 1'b0;
       end
-      8'h02, 8'h32: if (wel) begin
+      FlashPageProgram, FlashQuadPageProgram: if (wel) begin
         base = address(b);
         for (int unsigned i = 4; i < b.size(); i++) begin
           int unsigned a;
@@ -148,7 +156,7 @@ class udma_flash_ref;
         end
         wel = 1'b0;
       end
-      8'h20: if (wel) begin
+      FlashSectorErase: if (wel) begin
         base = address(b) & 32'hFFFF_F000;
         for (int unsigned i = 0; i < 4096; i++) mem.delete(base + i);
         wel = 1'b0;
@@ -196,22 +204,26 @@ class udma_scoreboard;
   byte_q_t                spi_expected [2];   // bytes the SPI device should receive
   bit                     i2c_started [2];    // predicted bus state
 
+  udma_coverage cov;
+
   int unsigned bytes_to_l2 = 0;
   int unsigned bytes_from_l2 = 0;
 
   function new();
+    cov = new();
     for (int i = 0; i < 2; i++) begin
       int unsigned u, q, c;
-      u = 4 * (IdUart + i);
-      q = 4 * (IdQspi + i);
-      c = 4 * (IdI2c + i);
-      uart_rx[i]  = new($sformatf("UART%0d RX", i), u, 1'b1, 1'b1, 1);
-      uart_tx[i]  = new($sformatf("UART%0d TX", i), u + 1, 1'b0, 1'b1, 1);
-      qspi_rx[i]  = new($sformatf("QSPI%0d RX", i), q, 1'b1, 1'b0, 4);
-      qspi_tx[i]  = new($sformatf("QSPI%0d TX", i), q + 1, 1'b0, 1'b0, 4);
-      qspi_cmd[i] = new($sformatf("QSPI%0d CMD", i), q + 2, 1'b0, 1'b1, 4);
-      i2c_rx[i]   = new($sformatf("I2C%0d RX", i), c, 1'b1, 1'b1, 1);
-      i2c_tx[i]   = new($sformatf("I2C%0d TX", i), c + 1, 1'b0, 1'b1, 1);
+      u = IdUart + i;
+      q = IdQspi + i;
+      c = IdI2c + i;
+      uart_rx[i]  = new($sformatf("UART%0d RX", i), event_line(u, EvUartRxDone), 1'b1, 1'b1, 1);
+      uart_tx[i]  = new($sformatf("UART%0d TX", i), event_line(u, EvUartTxDone), 1'b0, 1'b1, 1);
+      qspi_rx[i]  = new($sformatf("QSPI%0d RX", i), event_line(q, EvQspiRxDone), 1'b1, 1'b0, 4);
+      qspi_tx[i]  = new($sformatf("QSPI%0d TX", i), event_line(q, EvQspiTxDone), 1'b0, 1'b0, 4);
+      qspi_cmd[i] = new($sformatf("QSPI%0d CMD", i), event_line(q, EvQspiCmdDone), 1'b0, 1'b1,
+                        4);
+      i2c_rx[i]   = new($sformatf("I2C%0d RX", i), event_line(c, EvI2cRxDone), 1'b1, 1'b1, 1);
+      i2c_tx[i]   = new($sformatf("I2C%0d TX", i), event_line(c, EvI2cTxDone), 1'b0, 1'b1, 1);
       channels.push_back(uart_rx[i]);
       channels.push_back(uart_tx[i]);
       channels.push_back(qspi_rx[i]);
@@ -248,6 +260,7 @@ class udma_scoreboard;
         if (apb_vif.psel && apb_vif.penable && apb_vif.pready) begin
           if (apb_vif.pslverr) tb_error("unexpected PSLVERR");
           if (apb_vif.pwrite) on_apb_write(apb_vif.paddr, apb_vif.pwdata);
+          else on_apb_read(apb_vif.paddr, apb_vif.prdata);
         end
         check_events();
         check_pins();
@@ -266,11 +279,24 @@ class udma_scoreboard;
       if (ev[i]) begin
         actual_events[i]++;
         check_count++;
+        sample_event(i);
         if (actual_events[i] > expected_events[i]) begin
           tb_error($sformatf("unexpected event on line %0d", i));
         end
       end
     end
+  endfunction
+
+  // Each peripheral has four event lines, and lines 4*k to 4*k+3 belong to peripheral k. The
+  // peripherals come in pairs of the same kind (UART0, UART1, QSPI0, ...), so eight lines make up a
+  // kind. event_e lists the four lines of each kind, kind by kind. SDIO and above are not covered.
+  function void sample_event(int unsigned line);
+    int unsigned kind, instance_id, line_in_peripheral;
+    if (csr_mode || line >= 4 * IdSdio) return;
+    kind = line / 8;
+    instance_id = line / 4 % 2;
+    line_in_peripheral = line % 4;
+    cov.cg_event.sample(event_e'(4 * kind + line_in_peripheral), int'(instance_id));
   endfunction
 
   function void check_l2();
@@ -360,6 +386,7 @@ class udma_scoreboard;
     check_eq($sformatf("I2C%0d bus item kind", i), {30'b0, got.kind}, {30'b0, exp.kind});
     if (got.kind != exp.kind) return;
     if (got.kind == BusWrite) begin
+      cov.cg_i2c_ack.sample(got.nack);
       check_eq($sformatf("I2C%0d written byte", i), {24'b0, got.data}, {24'b0, exp.data});
     end else if (got.kind == BusRead) begin
       check_eq($sformatf("I2C%0d read acknowledge", i), {31'b0, got.nack}, {31'b0, exp.nack});
@@ -383,40 +410,59 @@ class udma_scoreboard;
       int i;
       i = int'(id - IdUart);
       if (offset == UartSetup && !data[5]) set_uart_format(i, data);
-      if (offset == RxCfg && data[4]) start_channel(uart_rx[i], slot, RxSaddr);
+      if (offset == UartSetup && (data[5] || data[9:8] != 0)) cov.cg_uart_setup.sample(data);
+      if (offset == RxCfg && data[4]) start_channel(uart_rx[i], ChUartRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) begin
-        start_channel(uart_tx[i], slot, TxSaddr);
+        start_channel(uart_tx[i], ChUartTx, i, slot, TxSaddr);
         predict_uart_tx(i, slot);
       end
     end else if (id < IdI2c) begin
       int i;
       i = int'(id - IdQspi);
-      if (offset == RxCfg && data[4]) start_channel(qspi_rx[i], slot, RxSaddr);
+      if (offset == RxCfg && data[4]) start_channel(qspi_rx[i], ChQspiRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) begin
-        start_channel(qspi_tx[i], slot, TxSaddr);
+        start_channel(qspi_tx[i], ChQspiTx, i, slot, TxSaddr);
         collect_qspi_tx(i, slot);
       end
       if (offset == CmdCfg && data[4]) begin
-        start_channel(qspi_cmd[i], slot, CmdSaddr);
+        start_channel(qspi_cmd[i], ChQspiCmd, i, slot, CmdSaddr);
         predict_qspi(i, slot);
       end
     end else if (id < IdSdio) begin
       int i;
       i = int'(id - IdI2c);
-      if (offset == RxCfg && data[4]) start_channel(i2c_rx[i], slot, RxSaddr);
+      if (offset == I2cSetup && data[0]) cov.cg_i2c_reset.sample(i2c_expected[i].size() != 0);
+      if (offset == RxCfg && data[4]) start_channel(i2c_rx[i], ChI2cRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) begin
-        start_channel(i2c_tx[i], slot, TxSaddr);
+        start_channel(i2c_tx[i], ChI2cTx, i, slot, TxSaddr);
         predict_i2c(i, slot);
       end
     end
   endfunction
 
+  function void on_apb_read(logic [11:0] addr, logic [31:0] data);
+    int unsigned slot;
+    slot = int'(addr[11:7]);
+    if (slot == 0 || csr_mode) return;
+    if (slot <= IdQspi && addr[6:0] == UartError) cov.cg_uart_error.sample(data[1:0]);
+    if (slot > IdI2c && slot <= IdSdio && addr[6:0] == I2cStatus) begin
+      cov.cg_i2c_status.sample(data[1:0]);
+    end
+  endfunction
+
   // base is the channel's SADDR offset; SIZE and CFG follow it.
-  function void start_channel(udma_channel ch, int unsigned slot, logic [6:0] base);
+  function void start_channel(udma_channel ch, channel_e kind, int i, int unsigned slot,
+                              logic [6:0] base);
     logic [31:0] cfg;
-    int unsigned beat;
-    cfg  = get_shadow(slot, base + 7'h8);
-    beat = ch.fixed_size ? ch.beat_bytes : (1 << cfg[2:1]);
+    logic [1:0]  datasize;
+    int unsigned beat, busy_channels;
+    cfg      = get_shadow(slot, base + 7'h8);
+    datasize = cfg[2:1];  // 0, 1 or 2 for 1, 2 or 4 bytes
+    beat     = ch.fixed_size ? ch.beat_bytes : (1 << datasize);
+    busy_channels = 0;
+    foreach (channels[k]) if (channels[k] != ch && channels[k].busy()) busy_channels++;
+    cov.transfer(kind, i, 21'(get_shadow(slot, base)), get_shadow(slot, base + 7'h4), beat, cfg[0],
+                 ch.busy(), busy_channels);
     ch.start(21'(get_shadow(slot, base)), get_shadow(slot, base + 7'h4), beat);
     expected_events[ch.event_id]++;
   endfunction
@@ -431,33 +477,51 @@ class udma_scoreboard;
     return q;
   endfunction
 
-  function void set_uart_format(int i, logic [31:0] setup);
-    uart_vif[i].bit_time   = periph_period * (setup[31:16] + 1);
-    uart_vif[i].parity_en  = setup[0];
-    uart_vif[i].data_bits  = 5 + 32'(setup[2:1]);
-    uart_vif[i].two_stop   = setup[3];
-    uart_vif[i].tx_enabled = setup[8];
+  function void set_uart_format(int i, uart_setup_t setup);
+    uart_vif[i].bit_time   = periph_period * (setup.div + 1);
+    uart_vif[i].parity_en  = setup.parity_en;
+    uart_vif[i].data_bits  = 5 + 32'(setup.bits);
+    uart_vif[i].two_stop   = setup.stop_bits;
+    uart_vif[i].tx_enabled = setup.en_tx;
+  endfunction
+
+  // The bits of a byte that a UART character of the current format holds
+  function logic [7:0] uart_char_mask(int i);
+    return 8'hFF >> (8 - uart_vif[i].data_bits);
   endfunction
 
   function void predict_uart_tx(int i, int unsigned slot);
     byte_q_t q;
     q = read_buffer(slot, TxSaddr);
-    foreach (q[k]) uart_tx_expected[i].push_back(q[k] & (8'hFF >> (8 - uart_vif[i].data_bits)));
+    foreach (q[k]) uart_tx_expected[i].push_back(q[k] & uart_char_mask(i));
   endfunction
 
   // Called just before a link partner sends a character to the DUT.
   function void expect_uart_rx(int i, logic [7:0] data, bit bad_parity, bit to_dma);
-    logic [31:0] irq_en, setup;
-    irq_en = get_shadow(IdUart + i + 1, UartIrqEn);
-    setup  = get_shadow(IdUart + i + 1, UartSetup);
+    logic [31:0] irq_en;
+    uart_setup_t setup;
+    bit          rx_irq_en, err_irq_en;
+    irq_en     = get_shadow(IdUart + i + 1, UartIrqEn);
+    setup      = get_shadow(IdUart + i + 1, UartSetup);
+    rx_irq_en  = irq_en[0];
+    err_irq_en = irq_en[1];
+    cov.cg_uart_rx.sample(uart_delivery(bad_parity, to_dma, err_irq_en, setup.rx_polling_en),
+                          uart_tx_expected[i].size() != 0);
     if (bad_parity) begin
-      if (irq_en[1]) expected_events[4*(IdUart+i)+3]++;
+      if (err_irq_en) expected_events[event_line(IdUart + i, EvUartError)]++;
     end else begin
-      if (irq_en[0] && !setup[4]) expected_events[4*(IdUart+i)+2]++;
-      if (to_dma) begin
-        uart_rx[i].rx_expected.push_back(data & (8'hFF >> (8 - uart_vif[i].data_bits)));
+      if (rx_irq_en && !setup.rx_polling_en) begin
+        expected_events[event_line(IdUart + i, EvUartCharReceived)]++;
       end
+      if (to_dma) uart_rx[i].rx_expected.push_back(data & uart_char_mask(i));
     end
+  endfunction
+
+  function uart_delivery_e uart_delivery(bit bad_parity, bit to_dma, bit err_irq_en,
+                                         bit rx_polling_en);
+    if (bad_parity) return err_irq_en ? RxParityInterrupt : RxParitySilent;
+    if (to_dma) return RxToL2;
+    return rx_polling_en ? RxPolled : RxInterrupt;
   endfunction
 
   function void expect_i2c(int i, bus_kind_e kind, logic [7:0] data, logic nack);
@@ -473,40 +537,42 @@ class udma_scoreboard;
     byte_q_t     q;
     int unsigned p, repeats;
     q       = read_buffer(slot, TxSaddr);
+    cov.i2c_commands(i, q, i2c_started[i]);
     p       = 0;
     repeats = 1;
     while (p < q.size()) begin
-      logic [3:0] op;
-      op = q[p][7:4];
+      i2c_cmd_e op;
+      op = i2c_cmd_e'(q[p][7:4]);
       p++;
+      // p now points at the bytes that follow the command, if it has any
       case (op)
-        4'h0: begin
+        I2cStart: begin
           expect_i2c(i, BusStart, 8'h00, 1'b0);
           // The status event fires when the bus becomes busy, so not for a repeated START.
-          if (!i2c_started[i]) expected_events[4*(IdI2c+i)+3]++;
+          if (!i2c_started[i]) expected_events[event_line(IdI2c + i, EvI2cBusBusy)]++;
           i2c_started[i] = 1'b1;
         end
-        4'h2: begin
+        I2cStop: begin
           expect_i2c(i, BusStop, 8'h00, 1'b0);
           i2c_started[i] = 1'b0;
         end
-        4'h4, 4'h6: begin
-          repeat (repeats) expect_i2c(i, BusRead, 8'h00, op == 4'h6);
+        I2cRdAck, I2cRdNack: begin
+          repeat (repeats) expect_i2c(i, BusRead, 8'h00, op == I2cRdNack);
           repeats = 1;
         end
-        4'h8: begin
+        I2cWr: begin
           repeat (repeats) begin
             if (p < q.size()) expect_i2c(i, BusWrite, q[p], 1'b0);
             p++;
           end
           repeats = 1;
         end
-        4'hA: p++;
-        4'hC: begin
+        I2cWait: p++;  // cycle count
+        I2cRpt: begin
           repeats = int'(q[p]);
           p++;
         end
-        4'hE: p += 2;
+        I2cCfg: p += 2;  // clock divider, two bytes
         default: tb_error($sformatf("I2C%0d: command 0x%0h is not modelled", i, op));
       endcase
     end
@@ -535,31 +601,32 @@ class udma_scoreboard;
     rx_idx = 0;
     for (int unsigned p = 0; p + 3 < q.size(); p += 4) begin
       cmd = {q[p+3], q[p+2], q[p+1], q[p]};
-      case (cmd[31:28])
-        4'h0, 4'h4, 4'h5: ;  // configuration, dummy clocks and waits carry no data
-        4'h1: begin
+      cov.spi_command(i, cmd);
+      case (spi_op(cmd))
+        SpiCfg, SpiDummy, SpiWait: ;  // these carry no data
+        SpiSot: begin
           qspi_frame[i].delete();
           qspi_selected[i] = 1'b1;
           rx_idx           = 0;
-          qspi_to_spi[i]   = (cmd[1:0] == SpiDeviceCs);
+          qspi_to_spi[i]   = (spi_cs(cmd) == SpiDeviceCs);
           // Each flash is wired to the chip select with its instance number.
-          if (int'(cmd[1:0]) != i && !qspi_to_spi[i]) begin
+          if (int'(spi_cs(cmd)) != i && !qspi_to_spi[i]) begin
             tb_error($sformatf("QSPI%0d: no device on this CS", i));
           end
         end
-        4'h2: push_frame(i, {16'h0, cmd[15:0]}, int'(cmd[20:16]) + 1);
-        4'h6: predict_qspi_tx_data(i, cmd);
-        4'h7: predict_qspi_rx_data(i, cmd, rx_idx);
-        4'hC: begin
-          if (!qspi_to_spi[i] || cmd[26]) begin
+        SpiSendCmd: push_frame(i, {16'h0, spi_command_data(cmd)}, spi_word_bits(cmd));
+        SpiTxData: predict_qspi_tx_data(i, cmd);
+        SpiRxData: predict_qspi_rx_data(i, cmd, rx_idx);
+        SpiFullDupl: begin
+          if (!qspi_to_spi[i] || spi_lsb(cmd)) begin
             tb_error($sformatf("QSPI%0d: this full-duplex command is not modelled", i));
           end
           predict_qspi_tx_data(i, cmd);
           predict_qspi_rx_data(i, cmd, rx_idx);
         end
-        4'h9: begin
-          if (cmd[0]) expected_events[4*(IdQspi+i)+3]++;
-          if (!cmd[1] && qspi_selected[i]) begin
+        SpiEot: begin
+          if (spi_event_gen(cmd)) expected_events[event_line(IdQspi + i, EvQspiEndOfTransfer)]++;
+          if (!spi_keep_cs(cmd) && qspi_selected[i]) begin
             if (qspi_to_spi[i]) begin
               foreach (qspi_frame[i][k]) spi_expected[i].push_back(qspi_frame[i][k]);
             end else begin
@@ -578,35 +645,40 @@ class udma_scoreboard;
     for (int b = int'(bits) - 8; b >= 0; b -= 8) qspi_frame[i].push_back(8'(word >> b));
   endfunction
 
-  function int unsigned words_per_beat(logic [31:0] cmd);
-    return 1 << cmd[22:21];
+  // A 32-bit beat holds wpb words, one in each slot of 32 / wpb bits, the first word in the
+  // lowest slot.
+  function int unsigned slot_shift(int unsigned w, int unsigned wpb);
+    int unsigned slot_in_beat, slot_bits;
+    slot_in_beat = w % wpb;
+    slot_bits    = 32 / wpb;
+    return slot_in_beat * slot_bits;
   endfunction
 
   function void predict_qspi_tx_data(int i, logic [31:0] cmd);
     int unsigned words, bits, wpb;
     logic [31:0] beat;
-    words = int'(cmd[15:0]) + 1;
-    bits  = int'(cmd[20:16]) + 1;
-    wpb   = words_per_beat(cmd);
+    words = spi_words(cmd);
+    bits  = spi_word_bits(cmd);
+    wpb   = spi_words_per_beat(cmd);
     beat  = '0;
     for (int unsigned w = 0; w < words; w++) begin
-      if (w % wpb == 0) begin
+      if (w % wpb == 0) begin  // the first word of a beat
         if (qspi_tx_words[i].size() == 0) begin
           tb_error($sformatf("QSPI%0d: TX_DATA needs more data than the TX channel holds", i));
           return;
         end
         beat = qspi_tx_words[i].pop_front();
       end
-      push_frame(i, beat >> ((w % wpb) * (32 / wpb)), bits);
+      push_frame(i, beat >> slot_shift(w, wpb), bits);
     end
   endfunction
 
   function void predict_qspi_rx_data(int i, logic [31:0] cmd, ref int unsigned rx_idx);
     int unsigned words, bits, wpb, beat_bytes;
     logic [31:0] beat, word;
-    words      = int'(cmd[15:0]) + 1;
-    bits       = int'(cmd[20:16]) + 1;
-    wpb        = words_per_beat(cmd);
+    words      = spi_words(cmd);
+    bits       = spi_word_bits(cmd);
+    wpb        = spi_words_per_beat(cmd);
     beat       = '0;
     beat_bytes = qspi_rx[i].busy() ? qspi_rx[i].pending[$].beat : 4;
     for (int unsigned w = 0; w < words; w++) begin
@@ -616,8 +688,8 @@ class udma_scoreboard;
                                              flash_ref[i].response(qspi_frame[i], rx_idx)};
         rx_idx++;
       end
-      beat |= word << ((w % wpb) * (32 / wpb));
-      if (w % wpb == wpb - 1) begin
+      beat |= word << slot_shift(w, wpb);
+      if (w % wpb == wpb - 1) begin  // the last word of a beat
         for (int unsigned b = 0; b < beat_bytes; b++) begin
           qspi_rx[i].rx_expected.push_back(beat[8*b +: 8]);
         end

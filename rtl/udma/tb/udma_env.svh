@@ -33,8 +33,9 @@ class udma_env;
   udma_scoreboard sb;
   udma_reg_model  model;
 
-  local semaphore    apb_lock;
-  local logic [20:0] next_buffer = 21'h001000;
+  // "std::" is needed because Verilator 5.054 does not find semaphore after a covergroup.
+  local std::semaphore apb_lock;
+  local logic [20:0]   next_buffer = 21'h001000;
 
   function new();
     sb       = new();
@@ -155,10 +156,17 @@ class udma_env;
   // The DUT samples the format when TX or RX goes from disabled to enabled.
   task uart_setup(int i, int unsigned div, int unsigned data_bits, bit parity, bit two_stop,
                   logic [31:0] extra);
+    uart_setup_t setup;
+    setup           = '0;
+    setup.div       = 16'(div);
+    setup.en_rx     = 1'b1;
+    setup.en_tx     = 1'b1;
+    setup.stop_bits = two_stop;
+    setup.bits      = 2'(data_bits - 5);
+    setup.parity_en = parity;
     write_reg(IdUart + i + 1, UartSetup, 32'h0);
     wait_cycles(20);
-    write_reg(IdUart + i + 1, UartSetup,
-              {16'(div), 16'h0300} | {28'b0, two_stop, 2'(data_bits - 5), parity} | extra);
+    write_reg(IdUart + i + 1, UartSetup, setup | extra);
     wait_cycles(20);
   endtask
 
@@ -205,7 +213,7 @@ class udma_env;
     logic [31:0] channel_cfg;
     int unsigned slot, eot, target, n;
     slot        = IdQspi + i + 1;
-    eot         = 4 * (IdQspi + i) + 3;
+    eot         = event_line(IdQspi + i, EvQspiEndOfTransfer);
     channel_cfg = (layout == QspiPacked) ? 32'h4 : 32'h0;
 
     cmds.push_back(cfg);

@@ -29,6 +29,7 @@ Run these in `rtl/udma/tb`:
 | `make faults` | Builds, then injects faults and checks that each one is caught. |
 | `make mutants` | Puts known bugs into copies of the RTL, one at a time, and checks that a test fails. |
 | `make refresh-mutants` | Updates the mutant patches whose RTL lines have moved. |
+| `make coverage` | Runs the `make ci` tests in a separate build, and reports how much of the RTL and its features they use. |
 | `make build` | Only compiles the testbench. |
 | `make clean` | Removes `build/`, which holds all output. |
 | `make help` | Lists the targets and tests. |
@@ -41,7 +42,7 @@ These variables can be set on the command line:
 | `SEED` | `1` | The seed that `make test` uses |
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
-| `CI_SEEDS` | `1 2 3` | The seeds that `make ci` and `make mutants` use |
+| `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
 | `JOBS` | number of CPUs (`nproc`) | Threads that Verilator uses to compile the testbench |
 | `VERILATOR` | `verilator` | The Verilator executable |
 
@@ -54,6 +55,7 @@ Everything goes in `build/`:
 - Each run writes `<test>.<seed>.log`, or `fault.<fault>.<test>.log` for `make faults`.
 - `make ci` and `make faults` also write a one-line `.result` file per run,
   and print all of them at the end.
+- `make coverage` writes everything to `coverage/`, including its own simulator.
 - `WAVES=1` writes `<test>.<seed>.fst`.
   Only FST is supported; it can be viewed with GTKWave or Surfer.
 
@@ -63,7 +65,8 @@ If the test already fails without the fault, the result is `INVALID`.
 
 ### Running in parallel
 
-Each run of `make ci` and `make faults`, and each mutant, is a separate Make target,
+Each run of `make ci`, `make faults` and `make coverage`, and each mutant,
+is a separate Make target,
 so `make -j<n> ci` runs up to `<n>` simulations at once.
 Make runs one at a time unless you add `-j`.
 Choose `<n>` to suit the machine, and leave room for other users on a shared one.
@@ -171,6 +174,36 @@ When the RTL or the testbench changes:
   and give the reason in the commit message.
   Never delete one just because it is `MISSED`.
 
+## Coverage
+
+`make coverage` runs the same tests and seeds as `make ci`, and merges the results.
+It only reports: there is no minimum, and it does not fail when coverage is low or a test fails.
+It needs `python3`, which Verilator needs as well.
+
+**Code coverage** shows which lines ran, and which way each branch went, for each RTL file.
+Only the RTL counts: the testbench, the tests and the flash model are left out.
+SDIO, camera and filter are listed apart from the rest, because they have register tests only.
+`build/coverage/unreached.txt` lists every line and branch that no run reached.
+
+**Functional coverage** shows which of the User Manual's features were used,
+such as transfer lengths, buffer alignments, character formats and commands.
+It is measured by the covergroups in `udma_coverage.svh`,
+which the scoreboard samples when it predicts the effect of a register write or a command.
+A feature that is not used is listed, even if the scoreboard cannot predict it yet.
+`build/coverage/functional.txt` lists every bin with its number of hits.
+
+Things to know when reading the report:
+
+- A line that ran has not necessarily been checked. `make mutants` tests that.
+  For example, `csr_test` writes random values to registers that can start parts of a block,
+  but the scoreboard does not follow the data.
+- What runs before the last reset pulse is not counted.
+  The random power-up values would otherwise run code that no test asked for.
+- Code that is not built is not listed, such as the I2S and eFPGA channels.
+- The last table shows what each further seed of a test adds.
+
+For a new feature, add its bins to `udma_coverage.svh` along with its tests.
+
 ## Known issues
 
 `init_known_issues` in `udma_tb_pkg.sv` lists where the RTL
@@ -204,4 +237,4 @@ The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a se
   - QSPI repeat, check, wait and `SETUP_UCA`/`SETUP_UCS` commands, and LSB first
   - QSPI chip selects other than those wired to each flash and to the SPI device (chip select 3)
   - I2C arbitration loss and clock stretching
-- There is no functional or code coverage yet.
+- Coverage has no minimum yet, and does not include signal toggles or the terms of an expression.

@@ -1,0 +1,377 @@
+// Copyright 2026 Eclipse Foundation
+//
+// This repository and the accompanying materials are made available under
+// the terms of the Solderpad-2.1 License which accompanies this
+// distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+//
+// AI Disclosure: This file was largely AI-generated. The AI-generated
+// portions are made available under CC0-1.0 and not subject to the
+// repository's license. The human contributor has reviewed and verified
+// that the content is correct.
+//
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+// Assisted-by: Anthropic Claude Opus 5.5
+//
+// Functional coverage: which features in the User Manual the DUT was made to use.
+// Included by udma_tb_pkg.
+//
+// The scoreboard samples these covergroups when it sees the testbench program the DUT: register
+// writes and reads on the APB, transfers it starts, and the QSPI and I2C commands those transfers
+// carry. It also samples what happens on the UART, QSPI and I2C pins, either predicted (a UART
+// byte with a parity error) or seen by a bus monitor (an I2C byte not acknowledged). A feature
+// that no test uses shows up as an empty bin, including those that the scoreboard cannot predict
+// yet. csr_test is left out: its register checks are not a use of the features.
+
+typedef enum int unsigned {
+  ChUartRx, ChUartTx, ChQspiRx, ChQspiTx, ChQspiCmd, ChI2cRx, ChI2cTx
+} channel_e;
+
+// How a received UART character is delivered
+typedef enum int unsigned {
+  RxToL2,           // written to L2 by the RX channel
+  RxInterrupt,      // read from DATA after an interrupt
+  RxPolled,         // read from DATA, RX_POLLING_EN set
+  RxParitySilent,   // parity error, interrupt off
+  RxParityInterrupt // parity error, interrupt on
+} uart_delivery_e;
+
+class udma_coverage;
+
+  // ------------------------------------------------------------------------------------------
+  // uDMA core
+  // ------------------------------------------------------------------------------------------
+  // One sample for each transfer that is started. busy_channels does not count this one.
+  covergroup cg_transfer with function sample(channel_e channel, int instance_id,
+                                              logic [1:0] align, int unsigned size,
+                                              bit continuous, bit queued,
+                                              int unsigned busy_channels);
+    cp_channel: coverpoint channel;
+    cp_instance: coverpoint instance_id {bins first = {0}; bins second = {1};}
+    cp_align: coverpoint align {bins offset[] = {[0:3]};}
+    cp_size: coverpoint size {
+      bins one = {1};
+      bins to_15 = {[2:15]};
+      bins to_255 = {[16:255]};
+      bins to_4095 = {[256:4095]};
+      bins to_65535 = {[4096:65535]};
+      bins over_16_bits = {[65536:$]};
+    }
+    cp_mode: coverpoint continuous {bins single = {0}; bins continuous = {1};}
+    cp_queued: coverpoint queued {bins idle_channel = {0}; bins behind_another = {1};}
+    cp_parallel: coverpoint busy_channels {
+      bins alone = {0}; bins two_to_four = {[1:3]}; bins five_or_more = {[4:$]};
+    }
+    x_channel_instance: cross cp_channel, cp_instance;
+    x_channel_align: cross cp_channel, cp_align;
+  endgroup
+
+  // The QSPI data channels are the only ones with a choice of DATASIZE.
+  covergroup cg_datasize with function sample(bit is_rx, int unsigned beat, logic [1:0] align,
+                                              bit partial);
+    cp_direction: coverpoint is_rx {bins tx = {0}; bins rx = {1};}
+    cp_beat: coverpoint beat {bins bytes_1 = {1}; bins bytes_2 = {2}; bins bytes_4 = {4};}
+    cp_align: coverpoint align {bins offset[] = {[0:3]};}
+    cp_last_beat: coverpoint partial {bins full = {0}; bins partial = {1};}
+    x_beat_align: cross cp_direction, cp_beat, cp_align;
+    x_last_beat: cross cp_direction, cp_beat, cp_last_beat {
+      ignore_bins impossible = binsof(cp_beat.bytes_1) && binsof(cp_last_beat.partial);
+    }
+  endgroup
+
+  covergroup cg_event with function sample(event_e source, int instance_id);
+    cp_source: coverpoint source {ignore_bins unused = {EvI2cUnused};}
+    cp_instance: coverpoint instance_id {bins first = {0}; bins second = {1};}
+    x_source_instance: cross cp_source, cp_instance;
+  endgroup
+
+  // ------------------------------------------------------------------------------------------
+  // UART
+  // ------------------------------------------------------------------------------------------
+  // One sample for each write to UART_SETUP that enables the UART or empties its RX FIFO.
+  covergroup cg_uart_setup with function sample(logic [31:0] setup);
+    cp_bits: coverpoint setup[2:1] iff (setup[9:8] != 0) {
+      bins bits_5 = {0}; bins bits_6 = {1}; bins bits_7 = {2}; bins bits_8 = {3};
+    }
+    cp_parity: coverpoint setup[0] iff (setup[9:8] != 0) {bins off = {0}; bins on = {1};}
+    cp_stop: coverpoint setup[3] iff (setup[9:8] != 0) {bins one = {0}; bins two = {1};}
+    cp_enable: coverpoint setup[9:8] {bins tx_only = {1}; bins rx_only = {2}; bins both = {3};}
+    cp_div: coverpoint setup[31:16] iff (setup[9:8] != 0) {
+      bins to_7 = {[1:7]}; bins to_255 = {[8:255]}; bins over_8_bits = {[256:65535]};
+    }
+    cp_clean_fifo: coverpoint setup[5] {bins clean = {1};}
+    x_format: cross cp_bits, cp_parity, cp_stop;
+  endgroup
+
+  // One sample for each character sent to the DUT
+  covergroup cg_uart_rx with function sample(uart_delivery_e delivery, bit tx_active);
+    cp_delivery: coverpoint delivery;
+    cp_duplex: coverpoint tx_active {bins rx_alone = {0}; bins during_tx = {1};}
+  endgroup
+
+  // One sample for each read of ERROR
+  covergroup cg_uart_error with function sample(logic [1:0] flags);
+    cp_parity_error: coverpoint flags[1] {bins clear = {0}; bins set = {1};}
+    cp_overflow: coverpoint flags[0] {bins clear = {0}; bins set = {1};}
+  endgroup
+
+  // ------------------------------------------------------------------------------------------
+  // QSPI
+  // ------------------------------------------------------------------------------------------
+  covergroup cg_spi_cmd with function sample(spi_cmd_e cmd, int instance_id);
+    cp_cmd: coverpoint cmd;
+    cp_instance: coverpoint instance_id {bins first = {0}; bins second = {1};}
+    x_cmd_instance: cross cp_cmd, cp_instance;
+  endgroup
+
+  covergroup cg_spi_cfg with function sample(logic [31:0] cmd);
+    cp_cpol_cpha: coverpoint cmd[9:8] {
+      bins mode_0 = {0}; bins mode_1 = {1}; bins mode_2 = {2}; bins mode_3 = {3};
+    }
+    cp_clkdiv: coverpoint cmd[7:0] {
+      bins zero = {0}; bins one = {1}; bins to_7 = {[2:7]}; bins to_127 = {[8:127]};
+      bins over_7_bits = {[128:255]};
+    }
+  endgroup
+
+  covergroup cg_spi_sot with function sample(logic [31:0] cmd);
+    cp_cs: coverpoint cmd[1:0] {bins cs[] = {[0:3]};}
+    cp_cs_wait: coverpoint cmd[15:8] {bins none = {0}; bins some = {[1:255]};}
+  endgroup
+
+  covergroup cg_spi_eot with function sample(logic [31:0] cmd);
+    cp_event: coverpoint cmd[0] {bins no_event = {0}; bins with_event = {1};}
+    cp_cs: coverpoint cmd[1] {bins bit_0 = {0}; bins bit_1 = {1};}
+    x_event_cs: cross cp_event, cp_cs;
+  endgroup
+
+  // BITS_WORD holds the number of bits minus one. The RTL reads it from bits 20:16, as for the
+  // other commands, although the manual gives 19:16 for SEND_CMD.
+  covergroup cg_spi_send_cmd with function sample(logic [31:0] cmd);
+    cp_lanes: coverpoint cmd[27] {bins single = {0}; bins quad = {1};}
+    cp_order: coverpoint cmd[26] {bins msb_first = {0}; bins lsb_first = {1};}
+    cp_bits: coverpoint cmd[20:16] {
+      bins bits_8 = {7}; bins bits_16 = {15}; bins other = {[0:6], [8:14], [16:31]};
+    }
+    x_lanes_order: cross cp_lanes, cp_order;
+  endgroup
+
+  // TX_DATA, RX_DATA and FULL_DUPL. Full duplex has no quad mode.
+  covergroup cg_spi_data with function sample(spi_cmd_e cmd, bit quad, bit lsb_first,
+                                              logic [1:0] packing, logic [4:0] bits_word,
+                                              int unsigned words);
+    cp_cmd: coverpoint cmd {
+      bins tx = {SpiTxData}; bins rx = {SpiRxData}; bins full_duplex = {SpiFullDupl};
+    }
+    cp_lanes: coverpoint quad {bins single = {0}; bins quad = {1};}
+    cp_order: coverpoint lsb_first {bins msb_first = {0}; bins lsb_first = {1};}
+    cp_packing: coverpoint packing {
+      bins words_1 = {0}; bins words_2 = {1}; bins words_4 = {2};
+    }
+    cp_bits: coverpoint bits_word {
+      bins bits_8 = {7}; bins bits_16 = {15}; bins bits_32 = {31};
+      bins other = {[0:6], [8:14], [16:30]};
+    }
+    cp_words: coverpoint words {
+      bins one = {1}; bins to_255 = {[2:255]}; bins to_4095 = {[256:4095]};
+      bins to_65535 = {[4096:65535]}; bins max = {65536};
+    }
+    x_lanes_order: cross cp_cmd, cp_lanes, cp_order {
+      ignore_bins no_quad_duplex = binsof(cp_cmd.full_duplex) && binsof(cp_lanes.quad);
+    }
+    x_packing: cross cp_cmd, cp_packing;
+    x_bits: cross cp_cmd, cp_bits;
+  endgroup
+
+  // For an event, WAIT_CYC holds the number of one of the four event lines.
+  covergroup cg_spi_wait with function sample(logic [31:0] cmd);
+    cp_type: coverpoint cmd[9:8] {bins for_event = {0}; bins for_cycles = {1};}
+    cp_event: coverpoint cmd[1:0] iff (cmd[9:8] == 0) {bins line[] = {[0:3]};}
+    cp_cycles: coverpoint cmd[7:0] iff (cmd[9:8] == 1) {
+      bins zero = {0}; bins to_254 = {[1:254]}; bins max = {255};
+    }
+  endgroup
+
+  covergroup cg_spi_rpt with function sample(logic [31:0] cmd);
+    cp_count: coverpoint cmd[15:0] {
+      bins zero = {0}; bins one = {1}; bins to_255 = {[2:255]}; bins over_8_bits = {[256:65535]};
+    }
+  endgroup
+
+  covergroup cg_spi_rx_check with function sample(logic [31:0] cmd);
+    cp_lanes: coverpoint cmd[27] {bins single = {0}; bins quad = {1};}
+    cp_order: coverpoint cmd[26] {bins msb_first = {0}; bins lsb_first = {1};}
+    cp_check: coverpoint cmd[25:24] {
+      bins all_bits = {0}; bins only_ones = {1}; bins only_zeros = {2}; bins different = {3};
+    }
+  endgroup
+
+  covergroup cg_spi_setup_ucs with function sample(logic [31:0] cmd);
+    cp_direction: coverpoint cmd[27] {bins rx = {0}; bins tx = {1};}
+    cp_beat: coverpoint cmd[26:25] {bins bytes_1 = {0, 3}; bins bytes_2 = {1}; bins bytes_4 = {2};}
+    x_direction_beat: cross cp_direction, cp_beat;
+  endgroup
+
+  // ------------------------------------------------------------------------------------------
+  // I2C
+  // ------------------------------------------------------------------------------------------
+  covergroup cg_i2c_cmd with function sample(i2c_cmd_e cmd, int instance_id);
+    cp_cmd: coverpoint cmd;
+    cp_instance: coverpoint instance_id {bins first = {0}; bins second = {1};}
+    x_cmd_instance: cross cp_cmd, cp_instance;
+  endgroup
+
+  covergroup cg_i2c_start with function sample(bit repeated);
+    cp_kind: coverpoint repeated {bins first = {0}; bins repeated = {1};}
+  endgroup
+
+  // The first byte after a START. 11110xx is the first part of a 10-bit address.
+  covergroup cg_i2c_address with function sample(logic [7:0] address);
+    cp_length: coverpoint address[7:3] {bins bits_7 = {[0:29], 31}; bins bits_10 = {30};}
+    cp_direction: coverpoint address[0] {bins write = {0}; bins read = {1};}
+  endgroup
+
+  // The command that follows a repeat, and its count
+  covergroup cg_i2c_rpt with function sample(int unsigned count, i2c_cmd_e target);
+    cp_count: coverpoint count {
+      bins zero = {0}; bins one = {1}; bins to_127 = {[2:127]}; bins to_254 = {[128:254]};
+      bins max = {255};
+    }
+    cp_target: coverpoint target {bins write = {I2cWr}; bins read_ack = {I2cRdAck};}
+  endgroup
+
+  covergroup cg_i2c_cfg with function sample(int unsigned divider);
+    cp_div: coverpoint divider {
+      bins to_15 = {[0:15]}; bins to_255 = {[16:255]}; bins over_8_bits = {[256:65535]};
+    }
+  endgroup
+
+  covergroup cg_i2c_wait with function sample(int unsigned count);
+    cp_count: coverpoint count {bins zero = {0}; bins to_254 = {[1:254]}; bins max = {255};}
+  endgroup
+
+  covergroup cg_i2c_wait_ev with function sample(logic [1:0] line);
+    cp_event: coverpoint line {bins line[] = {[0:3]};}
+  endgroup
+
+  // Seen on the bus: did the target acknowledge?
+  covergroup cg_i2c_ack with function sample(bit nack);
+    cp_write: coverpoint nack {bins acknowledged = {0}; bins not_acknowledged = {1};}
+  endgroup
+
+  // One sample for each read of STATUS
+  covergroup cg_i2c_status with function sample(logic [1:0] status);
+    cp_busy: coverpoint status[0] {bins clear = {0}; bins set = {1};}
+    cp_arbitration_lost: coverpoint status[1] {bins clear = {0}; bins set = {1};}
+  endgroup
+
+  // One sample for each write of 1 to SETUP.RESET
+  covergroup cg_i2c_reset with function sample(bit during_transfer);
+    cp_when: coverpoint during_transfer {bins idle = {0}; bins during_transfer = {1};}
+  endgroup
+
+  function new();
+    cg_transfer      = new();
+    cg_datasize      = new();
+    cg_event         = new();
+    cg_uart_setup    = new();
+    cg_uart_rx       = new();
+    cg_uart_error    = new();
+    cg_spi_cmd       = new();
+    cg_spi_cfg       = new();
+    cg_spi_sot       = new();
+    cg_spi_eot       = new();
+    cg_spi_send_cmd  = new();
+    cg_spi_data      = new();
+    cg_spi_wait      = new();
+    cg_spi_rpt       = new();
+    cg_spi_rx_check  = new();
+    cg_spi_setup_ucs = new();
+    cg_i2c_cmd       = new();
+    cg_i2c_start     = new();
+    cg_i2c_address   = new();
+    cg_i2c_rpt       = new();
+    cg_i2c_cfg       = new();
+    cg_i2c_wait      = new();
+    cg_i2c_wait_ev   = new();
+    cg_i2c_ack       = new();
+    cg_i2c_status    = new();
+    cg_i2c_reset     = new();
+  endfunction
+
+  function void transfer(channel_e channel, int i, logic [20:0] addr, int unsigned size,
+                         int unsigned beat, bit continuous, bit queued,
+                         int unsigned busy_channels);
+    cg_transfer.sample(channel, i, addr[1:0], size, continuous, queued, busy_channels);
+    if (channel inside {ChQspiRx, ChQspiTx}) begin
+      cg_datasize.sample(channel == ChQspiRx, beat, addr[1:0], size % beat != 0);
+    end
+  endfunction
+
+  function void spi_command(int i, logic [31:0] cmd);
+    spi_cmd_e op;
+    op = spi_op(cmd);
+    cg_spi_cmd.sample(op, i);
+    case (op)
+      SpiCfg:      cg_spi_cfg.sample(cmd);
+      SpiSot:      cg_spi_sot.sample(cmd);
+      SpiEot:      cg_spi_eot.sample(cmd);
+      SpiSendCmd:  cg_spi_send_cmd.sample(cmd);
+      SpiTxData, SpiRxData, SpiFullDupl: begin
+        cg_spi_data.sample(op, spi_qpi(cmd), spi_lsb(cmd), cmd[22:21], cmd[20:16],
+                           spi_words(cmd));
+      end
+      SpiWait:     cg_spi_wait.sample(cmd);
+      SpiRpt:      cg_spi_rpt.sample(cmd);
+      SpiRxCheck:  cg_spi_rx_check.sample(cmd);
+      SpiSetupUcs: cg_spi_setup_ucs.sample(cmd);
+      default: ;
+    endcase
+  endfunction
+
+  // Decode an I2C command buffer. started is the bus state before it.
+  function void i2c_commands(int i, byte_q_t q, bit started);
+    int unsigned p, repeats;
+    bit          is_address, has_repeat;
+    i2c_cmd_e    op;
+    p          = 0;
+    repeats    = 1;
+    has_repeat = 1'b0;
+    is_address = 1'b0;
+    while (p < q.size()) begin
+      op = i2c_cmd_e'(q[p][7:4]);
+      cg_i2c_cmd.sample(op, i);
+      if (has_repeat) cg_i2c_rpt.sample(repeats, op);
+      has_repeat = 1'b0;
+      case (op)
+        I2cStart: begin
+          cg_i2c_start.sample(started);
+          started    = 1'b1;
+          is_address = 1'b1;
+        end
+        I2cStop:   started = 1'b0;
+        I2cWaitEv: cg_i2c_wait_ev.sample(q[p][1:0]);
+        I2cWr: begin
+          if (is_address && p + 1 < q.size()) cg_i2c_address.sample(q[p+1]);
+          is_address = 1'b0;
+          p += repeats;
+        end
+        I2cWait: begin
+          p++;
+          if (p < q.size()) cg_i2c_wait.sample(32'(q[p]));
+        end
+        I2cRpt: begin
+          p++;
+          if (p < q.size()) repeats = 32'(q[p]);
+          has_repeat = 1'b1;
+        end
+        I2cCfg: begin
+          if (p + 2 < q.size()) cg_i2c_cfg.sample({16'h0, q[p+1], q[p+2]});
+          p += 2;
+        end
+        default: ;
+      endcase
+      if (!has_repeat) repeats = 1;
+      p++;
+    end
+  endfunction
+endclass

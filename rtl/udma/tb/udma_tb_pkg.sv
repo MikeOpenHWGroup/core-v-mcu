@@ -12,7 +12,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.5
 //
-// Testbench package: address map, reporting, register model, scoreboard and environment.
+// Testbench package: address map, reporting, register model, coverage, scoreboard
+// and environment.
 
 package udma_tb_pkg;
 
@@ -59,6 +60,94 @@ package udma_tb_pkg;
   localparam logic [6:0] FilterCmd = 7'h5C;
 
   localparam logic [31:0] CfgEn = 32'h10;
+
+  // --------------------------------------------------------------------------------------------
+  // DUT encodings
+  // --------------------------------------------------------------------------------------------
+  // The four event lines of each peripheral, in the order of the lines. I2C line 2 is not used.
+  typedef enum int unsigned {
+    EvUartRxDone, EvUartTxDone, EvUartCharReceived, EvUartError,
+    EvQspiRxDone, EvQspiTxDone, EvQspiCmdDone, EvQspiEndOfTransfer,
+    EvI2cRxDone, EvI2cTxDone, EvI2cUnused, EvI2cBusBusy
+  } event_e;
+
+  // The event line, out of NumEvents, of event ev of peripheral id. Lines 4*id to 4*id+3 belong
+  // to peripheral id, and event_e lists those four lines for each kind of peripheral.
+  function automatic int unsigned event_line(int unsigned id, event_e ev);
+    return 4 * id + int'(ev) % 4;
+  endfunction
+
+  // UART_SETUP fields, named as in the User Manual
+  typedef struct packed {
+    logic [15:0] div;
+    logic [5:0]  unused_15_10;
+    logic        en_rx;
+    logic        en_tx;
+    logic [1:0]  unused_7_6;
+    logic        rx_clean_fifo;
+    logic        rx_polling_en;
+    logic        stop_bits;  // 0: one, 1: two
+    logic [1:0]  bits;       // data bits minus 5
+    logic        parity_en;
+  } uart_setup_t;
+
+  // SPI_CMD encodings
+  typedef enum logic [3:0] {
+    SpiCfg = 4'h0, SpiSot = 4'h1, SpiSendCmd = 4'h2, SpiDummy = 4'h4, SpiWait = 4'h5,
+    SpiTxData = 4'h6, SpiRxData = 4'h7, SpiRpt = 4'h8, SpiEot = 4'h9, SpiRptEnd = 4'hA,
+    SpiRxCheck = 4'hB, SpiFullDupl = 4'hC, SpiSetupUca = 4'hD, SpiSetupUcs = 4'hE
+  } spi_cmd_e;
+
+  // Fields of a QSPI command, named as in the User Manual. Each applies only to the commands
+  // that have the field.
+  function automatic spi_cmd_e spi_op(logic [31:0] cmd);
+    return spi_cmd_e'(cmd[31:28]);
+  endfunction
+
+  function automatic bit spi_qpi(logic [31:0] cmd);  // quad lanes
+    return cmd[27];
+  endfunction
+
+  function automatic bit spi_lsb(logic [31:0] cmd);  // least significant bit first
+    return cmd[26];
+  endfunction
+
+  // WORD_PER_TRANSF: words per uDMA access, 1, 2 or 4
+  function automatic int unsigned spi_words_per_beat(logic [31:0] cmd);
+    return 1 << cmd[22:21];
+  endfunction
+
+  // BITS_WORD: the RTL takes the field as the number of bits minus one
+  function automatic int unsigned spi_word_bits(logic [31:0] cmd);
+    return int'(cmd[20:16]) + 1;
+  endfunction
+
+  // SIZE: the field is the number of words minus one
+  function automatic int unsigned spi_words(logic [31:0] cmd);
+    return int'(cmd[15:0]) + 1;
+  endfunction
+
+  function automatic logic [15:0] spi_command_data(logic [31:0] cmd);  // SEND_CMD
+    return cmd[15:0];
+  endfunction
+
+  function automatic logic [1:0] spi_cs(logic [31:0] cmd);  // SOT
+    return cmd[1:0];
+  endfunction
+
+  function automatic bit spi_keep_cs(logic [31:0] cmd);  // EOT: KEEP_CHIP_SELECT
+    return cmd[1];
+  endfunction
+
+  function automatic bit spi_event_gen(logic [31:0] cmd);  // EOT: EVENT_GEN
+    return cmd[0];
+  endfunction
+
+  // I2C_CMD encodings
+  typedef enum logic [3:0] {
+    I2cStart = 4'h0, I2cWaitEv = 4'h1, I2cStop = 4'h2, I2cRdAck = 4'h4, I2cRdNack = 4'h6,
+    I2cWr = 4'h8, I2cWait = 4'hA, I2cRpt = 4'hC, I2cCfg = 4'hE
+  } i2c_cmd_e;
 
   // --------------------------------------------------------------------------------------------
   // Reporting
@@ -147,6 +236,7 @@ package udma_tb_pkg;
   endfunction
 
   `include "udma_reg_model.svh"
+  `include "udma_coverage.svh"
   `include "udma_scoreboard.svh"
   `include "udma_env.svh"
 

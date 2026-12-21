@@ -22,7 +22,9 @@
 `include "pulp_soc_defines.svh"
 `include "pulp_peripheral_defines.svh"
 
-module udma_tb_top;
+module udma_tb_top #(
+  parameter bit Coverage = 1'b0  // the build records code coverage (make coverage)
+);
   import udma_types_pkg::SpiDeviceCs;
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
@@ -219,6 +221,8 @@ module udma_tb_top;
   // a random value. Most peripheral clocks are gated off here, so those flops need the falling
   // edge. Some resets are derived from other flops (REG_RST, then the UART's RX_CLEAN_FIFO), and
   // only get an edge once those flops have been reset. Hence one pulse per level, plus one spare.
+  event clear_coverage;
+
   task automatic apply_reset();
     #20ns;
     clocks_on = 1'b1;
@@ -227,12 +231,19 @@ module udma_tb_top;
       #200ns rst_n = 1'b1;
       #1ns;
     end
-    rst_n = 1'b0;
+    ->clear_coverage;
+    #1ns rst_n = 1'b0;
     #200ns;
     @(posedge sys_clk);
     #1ns rst_n = 1'b1;
     reset_done = 1'b1;
   endtask
+
+  // Until the pulses above are over, the random power-up values run code that no test asked for.
+  // Forget that, but let the last reset count. Verilator has no $coverage_control.
+  if (Coverage) begin : gen_clear_coverage
+    always @(clear_coverage) $c("VerilatedCov::zero();");
+  end
 
   initial begin : main
     string         test_name, fault_name;

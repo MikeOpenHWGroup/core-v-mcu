@@ -53,6 +53,15 @@ OBJ    := $(BUILD)/obj
 endif
 
 SIM  := $(OBJ)/udma_sim
+
+# The coverage build. -fno-split keeps the counter of an always_comb block with the block: apart
+# from it, the counter runs only once. Counters also cause UNOPTFLAT warnings, which are only about
+# speed.
+COV       := $(BUILD)/coverage
+COV_SIM   := $(COV)/obj/udma_sim
+COV_FLAGS := --coverage-line --coverage-branch --coverage-user -GCoverage=1 -fno-split \
+             -Wno-UNOPTFLAT
+
 SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt) \
         $(wildcard $(TEST_DIR)/*.sv $(TEST_DIR)/*.svh) \
         $(wildcard $(REPO_ROOT)/tb/qspi_model/*.sv) \
@@ -60,13 +69,14 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
                      $(REPO_ROOT)/rtl/includes -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
 # Every run needs a fresh result, so the per-run rules depend on this empty target.
-.PHONY: help build test ci faults mutants refresh-mutants clean FORCE
+.PHONY: help build test ci faults mutants refresh-mutants coverage clean FORCE
 FORCE:
 
 # One result file per run. Make can build them in parallel; see the ci and faults recipes.
 CI_RESULTS    := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(BUILD)/$(t).$(s).result))
 FAULT_RESULTS := $(foreach f,$(FAULTS),$(BUILD)/fault.$(subst :,.,$(f)).result)
 MUTANT_RESULTS := $(foreach m,$(MUTANTS),$(BUILD)/mutants/$(m).result)
+COV_RESULTS   := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(COV)/$(t).$(s).result))
 
 # Results on the unmodified RTL. Faults always use seed 1, so it is needed whatever CI_SEEDS is.
 BASE_RESULTS := $(sort $(CI_RESULTS) $(foreach t,$(TESTS),$(BUILD)/$(t).1.result))
@@ -88,17 +98,20 @@ help:
 	@echo "make faults                       check that injected faults are caught"
 	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
 	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
+	@echo "make coverage                     report how much of the RTL and its features ci uses"
 	@echo "make clean                        remove the build directory"
-	@echo "Add -j<n> to ci, faults or mutants to run <n> jobs at once."
+	@echo "Add -j<n> to ci, faults, mutants or coverage to run <n> jobs at once."
 	@echo "Tests: $(TESTS)"
 
 build: $(SIM)
 
 # "+" lets the make that Verilator runs share this make's -j job slots.
 # Verilator leaves the binary untouched if nothing changed, so touch it to mark it up to date.
-$(SIM): $(SRCS) $(TB_DIR)/Makefile
-	@mkdir -p $(OBJ)
-	+cd $(REPO_ROOT) && $(VERILATOR) $(VFLAGS) -j $(JOBS) -Mdir $(OBJ) -o udma_sim \
+# $(@D) is the directory of the simulator being built.
+$(COV_SIM): VFLAGS += $(COV_FLAGS)
+$(SIM) $(COV_SIM): $(SRCS) $(TB_DIR)/Makefile
+	@mkdir -p $(@D)
+	+cd $(REPO_ROOT) && $(VERILATOR) $(VFLAGS) -j $(JOBS) -Mdir $(@D) -o udma_sim \
 	  -f rtl/udma/tb/udma_tb.f
 	@touch $@
 
@@ -219,6 +232,18 @@ mutants: $(MUTANT_RESULTS)
 	@missed=$$(cat $^ | grep -vc '^CAUGHT'); \
 	echo "Mutants: $$missed not caught of $(words $^)"; \
 	[ $$missed -eq 0 ]
+
+# The data file is emptied first, so that a run that crashes cannot leave old data behind.
+$(COV_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE
+	@: > $(COV)/$*.dat; \
+	$(call run_sim,$(basename $*),$(subst .,,$(suffix $*)),none,$(COV)/$*.log,\
+	  +verilator+coverage+file+$(COV)/$*.dat,$(COV_SIM)); \
+	if [ $$status -eq 0 ]; then echo PASS; else echo "FAIL  $*  see $(COV)/$*.log"; fi > $@
+
+# A failed run still counts, but is listed. ci decides whether the tests pass.
+coverage: $(COV_RESULTS)
+	@python3 $(TB_DIR)/coverage_report.py $(REPO_ROOT) $(COV) $(COV_RESULTS:.result=.dat)
+	@grep -h '^FAIL' $(COV_RESULTS) || true
 
 clean:
 	rm -rf $(TB_DIR)/build
