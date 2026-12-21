@@ -281,7 +281,7 @@ class udma_scoreboard;
         check_count++;
         sample_event(i);
         if (actual_events[i] > expected_events[i]) begin
-          tb_error($sformatf("unexpected event on line %0d", i));
+          tb_error({"unexpected ", event_name(i)});
         end
       end
     end
@@ -289,14 +289,30 @@ class udma_scoreboard;
 
   // Each peripheral has four event lines, and lines 4*k to 4*k+3 belong to peripheral k. The
   // peripherals come in pairs of the same kind (UART0, UART1, QSPI0, ...), so eight lines make up a
-  // kind. event_e lists the four lines of each kind, kind by kind. SDIO and above are not covered.
-  function void sample_event(int unsigned line);
-    int unsigned kind, instance_id, line_in_peripheral;
-    if (csr_mode || line >= 4 * IdSdio) return;
+  // kind. event_e lists the four lines of each kind, kind by kind. Only UART, QSPI and I2C lines,
+  // below 4 * IdSdio, have an event_e.
+  function event_e event_of(int unsigned line);
+    int unsigned kind, line_in_peripheral;
     kind = line / 8;
-    instance_id = line / 4 % 2;
     line_in_peripheral = line % 4;
-    cov.cg_event.sample(event_e'(4 * kind + line_in_peripheral), int'(instance_id));
+    return event_e'(4 * kind + line_in_peripheral);
+  endfunction
+
+  function int unsigned instance_of(int unsigned line);
+    return line / 4 % 2;
+  endfunction
+
+  // For messages, such as "QSPI0 event EvQspiEndOfTransfer (line 11)"
+  function string event_name(int unsigned line);
+    string kinds [3] = '{"UART", "QSPI", "I2C"};
+    if (line >= 4 * IdSdio) return $sformatf("event on line %0d", line);
+    return $sformatf("%s%0d event %s (line %0d)", kinds[line / 8], instance_of(line),
+                     event_of(line).name(), line);
+  endfunction
+
+  function void sample_event(int unsigned line);
+    if (csr_mode || line >= 4 * IdSdio) return;
+    cov.cg_event.sample(event_of(line), int'(instance_of(line)));
   endfunction
 
   function void check_l2();
@@ -737,7 +753,7 @@ class udma_scoreboard;
     foreach (expected_events[i]) begin
       if (actual_events[i] != expected_events[i]) begin
         idle = 1'b0;
-        if (verbose) tb_error($sformatf("event line %0d: %0d events, expected %0d", i,
+        if (verbose) tb_error($sformatf("%s: %0d events, expected %0d", event_name(i),
                                         actual_events[i], expected_events[i]));
       end
     end

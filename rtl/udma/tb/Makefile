@@ -207,9 +207,11 @@ refresh-mutants: $(BUILD)/patches.result
 	@! grep '^STALE' $<
 
 # $(CI_RESULTS:.result=.log) is the list of logs that matches the list of result files.
+# sed prints the log named at the end of each FAIL line.
 ci: $(CI_RESULTS) $(BUILD)/patches.result
 	@cat $(CI_RESULTS)
 	@echo
+	@python3 $(TB_DIR)/error_summary.py $$(sed -n 's/^FAIL .* see //p' $(CI_RESULTS))
 	@echo "Known issues seen (not counted as failures):"
 	@grep -h '^KNOWN_ISSUE' $(CI_RESULTS:.result=.log) | sed 's/ ([0-9]* mismatches)//' | sort -u
 	@grep -h '^NOTE' $(CI_RESULTS:.result=.log) | sort -u || true

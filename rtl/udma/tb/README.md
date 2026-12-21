@@ -55,6 +55,11 @@ Everything goes in `build/`:
 - Each run writes `<test>.<seed>.log`, or `fault.<fault>.<test>.log` for `make faults`.
 - `make ci` and `make faults` also write a one-line `.result` file per run,
   and print all of them at the end.
+- If any run fails, `make ci` then lists each distinct error once (`error_summary.py`),
+  with the runs that reported it.
+  Errors that differ only in numbers, such as addresses, data and counts, count as one.
+  The first error of each run is marked with `*` and listed first,
+  so a new problem stands out among known bugs.
 - `make coverage` writes everything to `coverage/`, including its own simulator.
 - `WAVES=1` writes `<test>.<seed>.fst`.
   Only FST is supported; it can be viewed with GTKWave or Surfer.
