@@ -78,7 +78,10 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
         $(wildcard $(TEST_DIR)/*.sv $(TEST_DIR)/*.svh) \
         $(wildcard $(REPO_ROOT)/tb/qspi_model/*.sv) \
         $(shell find $(REPO_ROOT)/rtl/udma/udma_* $(REPO_ROOT)/rtl/core-v-mcu/udma_subsystem \
-                     $(REPO_ROOT)/rtl/includes -name '*.sv' -o -name '*.svh' -o -name '*.v')
+                     $(REPO_ROOT)/rtl/includes $(REPO_ROOT)/rtl/logint_dc_fifo_xbar \
+                     $(REPO_ROOT)/rtl/vendor/pulp_platform_common_cells/src \
+                     $(REPO_ROOT)/rtl/vendor/pulp_platform_tech_cells_generic \
+                     -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
 # Every run needs a fresh result, so the per-run rules depend on this empty target.
 .PHONY: help build test ci faults mutants refresh-mutants coverage clean check-solver FORCE
