@@ -26,8 +26,20 @@ FAULT     ?= none
 WAVES     ?= 0
 JOBS      ?= $(shell nproc)
 
-TESTS    := csr_test uart_test qspi_test i2c_test concurrent_test
-CI_SEEDS ?= 1 2 3
+TESTS        := csr_test uart_test qspi_test i2c_test concurrent_test
+CI_SEEDS     ?= 1 2 3
+RANDOM_SEEDS ?= 1 2 3 4 5 6 7 8
+
+# Every ci run as <test>.<seed>: each test with each of CI_SEEDS, then random_test with each of
+# RANDOM_SEEDS.
+CI_RUNS := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(t).$(s))) \
+           $(foreach s,$(RANDOM_SEEDS),random_test.$(s))
+# The same runs, seed by seed, so that a mutant meets every test early.
+MUTANT_RUNS := $(foreach s,$(CI_SEEDS),$(foreach t,$(TESTS),$(t).$(s))) \
+               $(foreach s,$(RANDOM_SEEDS),random_test.$(s))
+
+# randomize() runs a constraint solver: the program named first in VERILATOR_SOLVER, or z3.
+SOLVER := $(firstword $(or $(VERILATOR_SOLVER),z3))
 
 # Each fault is paired with a test that must catch it.
 FAULTS := apb_rdata:csr_test event_extra:csr_test \
@@ -69,14 +81,19 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
                      $(REPO_ROOT)/rtl/includes -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
 # Every run needs a fresh result, so the per-run rules depend on this empty target.
-.PHONY: help build test ci faults mutants refresh-mutants coverage clean FORCE
+.PHONY: help build test ci faults mutants refresh-mutants coverage clean check-solver FORCE
 FORCE:
 
+check-solver:
+	@command -v $(SOLVER) > /dev/null || { \
+	  echo "ERROR: the constraint solver '$(SOLVER)' was not found. random_test needs it for"; \
+	  echo "randomize(). Install z3, or set VERILATOR_SOLVER; see README.md."; exit 1; }
+
 # One result file per run. Make can build them in parallel; see the ci and faults recipes.
-CI_RESULTS    := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(BUILD)/$(t).$(s).result))
+CI_RESULTS    := $(foreach r,$(CI_RUNS),$(BUILD)/$(r).result)
 FAULT_RESULTS := $(foreach f,$(FAULTS),$(BUILD)/fault.$(subst :,.,$(f)).result)
 MUTANT_RESULTS := $(foreach m,$(MUTANTS),$(BUILD)/mutants/$(m).result)
-COV_RESULTS   := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(COV)/$(t).$(s).result))
+COV_RESULTS   := $(foreach r,$(CI_RUNS),$(COV)/$(r).result)
 
 # Results on the unmodified RTL. Faults always use seed 1, so it is needed whatever CI_SEEDS is.
 BASE_RESULTS := $(sort $(CI_RESULTS) $(foreach t,$(TESTS),$(BUILD)/$(t).1.result))
@@ -94,14 +111,15 @@ endef
 help:
 	@echo "make build                        compile the testbench"
 	@echo "make test TEST=<name> [SEED=<n>]  run one test; WAVES=1 writes build/<name>.<n>.fst"
-	@echo "make ci                           run every test with seeds $(CI_SEEDS)"
+	@echo "make ci                           run every test with seeds $(CI_SEEDS), and"
+	@echo "                                  random_test with seeds $(RANDOM_SEEDS)"
 	@echo "make faults                       check that injected faults are caught"
 	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
 	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
 	@echo "make coverage                     report how much of the RTL and its features ci uses"
 	@echo "make clean                        remove the build directory"
 	@echo "Add -j<n> to ci, faults, mutants or coverage to run <n> jobs at once."
-	@echo "Tests: $(TESTS)"
+	@echo "Tests: $(TESTS) random_test"
 
 build: $(SIM)
 
@@ -116,7 +134,7 @@ $(SIM) $(COV_SIM): $(SRCS) $(TB_DIR)/Makefile
 	@touch $@
 
 # $(filter 1,$(WAVES)) is empty unless WAVES=1, so $(if ...) adds +WAVES only then.
-test: $(SIM)
+test: $(SIM) | check-solver
 	@$(call run_sim,$(TEST),$(SEED),$(FAULT),$(BUILD)/$(TEST).$(SEED).log,\
 	  $(if $(filter 1,$(WAVES)),+WAVES=$(BUILD)/$(TEST).$(SEED).fst)); \
 	cat $(BUILD)/$(TEST).$(SEED).log; \
@@ -124,7 +142,7 @@ test: $(SIM)
 
 # Static pattern rule: the stem $* is "<test>.<seed>", split by $(basename) and $(suffix).
 # The recipe never fails, so every run completes and the ci recipe can report them all.
-$(BASE_RESULTS): $(BUILD)/%.result: $(SIM) FORCE
+$(BASE_RESULTS): $(BUILD)/%.result: $(SIM) FORCE | check-solver
 	@$(call run_sim,$(basename $*),$(subst .,,$(suffix $*)),none,$(BUILD)/$*.log); \
 	if [ $$status -eq 0 ]; \
 	then printf 'PASS  %-16s seed %s\n' $(basename $*) $(subst .,,$(suffix $*)); \
@@ -162,17 +180,18 @@ $(MUTANT_RESULTS): $(BUILD)/mutants/%.result: $(TB_DIR)/mutants/%.patch $(BASE_R
 	         > $$dir/build.log 2>&1; \
 	then result=BROKEN; info="does not compile, see $$dir/build.log"; \
 	else \
-	  for seed in $(CI_SEEDS); do for test in $(TESTS); do \
-	    if grep -q '^FAIL' $(BUILD)/$$test.$$seed.result; \
+	  for run in $(MUTANT_RUNS); do \
+	    test=$${run%.*}; seed=$${run##*.}; \
+	    if grep -q '^FAIL' $(BUILD)/$$run.result; \
 	    then skipped=$$((skipped + 1)); continue; fi; \
 	    log=$$dir/$$test.$$seed.log; \
 	    $(call run_sim,$$test,$$seed,none,$$log,,$$dir/obj/udma_sim); \
 	    if [ $$status -ne 0 ]; then \
 	      result=CAUGHT; \
 	      info="$$test seed $$seed: $$(grep -m1 -E 'ERROR|%Error' $$log | cut -c1-90)"; \
-	      break 2; \
+	      break; \
 	    fi; \
-	  done; done; \
+	  done; \
 	fi; \
 	[ $$skipped -eq 0 ] || info="$$info ($$skipped runs left out)"; \
 	printf '%-7s %-25s %s\n' $$result $* "$$info" > $@
@@ -236,7 +255,7 @@ mutants: $(MUTANT_RESULTS)
 	[ $$missed -eq 0 ]
 
 # The data file is emptied first, so that a run that crashes cannot leave old data behind.
-$(COV_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE
+$(COV_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE | check-solver
 	@: > $(COV)/$*.dat; \
 	$(call run_sim,$(basename $*),$(subst .,,$(suffix $*)),none,$(COV)/$*.log,\
 	  +verilator+coverage+file+$(COV)/$*.dat,$(COV_SIM)); \

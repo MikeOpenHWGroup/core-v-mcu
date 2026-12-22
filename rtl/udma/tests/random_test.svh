@@ -1,0 +1,226 @@
+// Copyright 2026 Eclipse Foundation
+//
+// This repository and the accompanying materials are made available under
+// the terms of the Solderpad-2.1 License which accompanies this
+// distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+//
+// AI Disclosure: This file was largely AI-generated. The AI-generated
+// portions are made available under CC0-1.0 and not subject to the
+// repository's license. The human contributor has reviewed and verified
+// that the content is correct.
+//
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+// Assisted-by: Anthropic Claude Opus 5.5
+//
+// All six in-scope peripherals at once, each running random transfers, while the L2 grant rate
+// changes at random. Included by udma_tests_pkg.
+//
+// The settings come from randomize(), which needs a constraint solver (z3) at run time. The
+// constraints favor the edges of each range: the shortest transfers, divider and length values
+// at the boundaries of the register fields, and the extremes of the grant rate. They also keep
+// slow settings short, so that a run stays within its time budget.
+
+// One UART transfer in both directions at once
+class random_uart_cfg;
+  rand int unsigned div;  // UART_SETUP.DIV: a bit lasts DIV + 1 peripheral clock cycles
+  rand int unsigned bits;
+  rand bit          parity;
+  rand bit          two_stop;
+  rand int unsigned length;
+  rand int unsigned misalign;
+
+  constraint c_format {
+    bits inside {[5:8]};
+    misalign inside {[0:3]};
+  }
+  // 255 and 256 are either side of the boundary of an 8-bit divider.
+  constraint c_div {
+    div dist {8 := 2, [9:63] :/ 4, [64:254] :/ 2, [255:256] :/ 2, [257:600] :/ 1};
+  }
+  constraint c_length {
+    length dist {1 := 2, [2:7] :/ 2, [8:63] :/ 4, [64:200] :/ 1};
+    (div > 63) -> length <= 16;
+  }
+
+  function string convert2string();
+    return $sformatf("div %0d, %0d bits, parity %0d, %0d stop, %0d bytes, misalign %0d", div,
+                     bits, parity, two_stop ? 2 : 1, length, misalign);
+  endfunction
+endclass
+
+// One QSPI operation, with the flash or with the SPI device
+class random_qspi_cfg;
+  typedef enum {ProgramRead, Read, FullDuplex, EraseRead} op_e;
+
+  rand op_e          op;
+  rand int unsigned  clkdiv;  // SPI_CMD_CFG.CLKDIV
+  rand bit           mode3;   // SPI mode 3, or mode 0
+  rand bit           quad;
+  rand qspi_layout_e layout;
+  rand int unsigned  length;
+  rand int unsigned  misalign;
+  rand bit [23:0]    addr;
+
+  constraint c_op {
+    op dist {ProgramRead := 4, Read := 2, FullDuplex := 3, EraseRead := 1};
+    (op == FullDuplex) -> !quad;  // the RTL has no quad full duplex
+  }
+  // The flash drives read data 7 ns after the clock falls, so a divider below 2 could be too fast
+  // for it, which would not be a bug in the RTL.
+  constraint c_clkdiv {
+    clkdiv dist {2 := 3, [3:7] :/ 4, [8:31] :/ 2, [32:255] :/ 1};
+  }
+  // 256 is a whole flash page.
+  constraint c_length {
+    length dist {1 := 2, [2:15] :/ 2, [16:127] :/ 3, [128:255] :/ 1, 256 := 1};
+    (layout == QspiPacked) -> (length % 4 == 0);
+    (clkdiv > 7) -> length <= 64;
+    (clkdiv > 31) -> length <= 8;
+  }
+  constraint c_misalign { misalign inside {[0:3]}; }
+
+  function string convert2string();
+    return $sformatf("%s at 0x%06h, clkdiv %0d, mode %0d, %s, %s, %0d bytes, misalign %0d",
+                     op.name(), addr, clkdiv, mode3 ? 3 : 0, quad ? "quad" : "single",
+                     layout.name(), length, misalign);
+  endfunction
+endclass
+
+// One I2C write followed by a read of the same bytes, or a transfer to a missing target
+class random_i2c_cfg;
+  rand int unsigned div;  // I2C_CMD_CFG divider
+  rand bit [7:0]    ptr;  // the target's register pointer
+  rand int unsigned length;
+  rand int unsigned misalign;
+  rand bit          missing;
+
+  // 255 and 256 are either side of the boundary of an 8-bit divider.
+  constraint c_div {
+    div dist {16 := 2, [17:63] :/ 4, [64:254] :/ 2, [255:256] :/ 2, [257:300] :/ 1};
+  }
+  // A write repeats at most 255 times, once for the pointer, so it holds at most 254 data bytes.
+  constraint c_length {
+    length dist {1 := 2, [2:15] :/ 3, [16:127] :/ 2, [128:253] :/ 1, 254 := 1};
+    (div > 63) -> length <= 4;
+    missing -> length <= 4;
+  }
+  constraint c_misalign { misalign inside {[0:3]}; }
+  constraint c_missing { missing dist {0 := 9, 1 := 1}; }
+
+  function string convert2string();
+    return $sformatf("%s, div %0d, pointer 0x%02h, %0d bytes, misalign %0d",
+                     missing ? "missing target" : "write and read", div, ptr, length, misalign);
+  endfunction
+endclass
+
+// How often L2 grants a waiting request, and for how long
+class random_grant_cfg;
+  rand int unsigned percent;
+  rand int unsigned cycles;
+
+  constraint c_percent { percent dist {[2:5] :/ 1, [6:30] :/ 2, [31:99] :/ 4, 100 := 2}; }
+  // A slow L2 for long could overflow the UART receiver, which loses data by design.
+  constraint c_cycles {
+    cycles dist {[100:1000] :/ 1, [1001:10000] :/ 3};
+    (percent < 6) -> cycles <= 1000;
+  }
+endclass
+
+class random_test extends udma_test_base;
+  // No new operation starts after this much simulated time.
+  localparam realtime Budget = 30ms;
+
+  local uart_test uart;
+  local qspi_test qspi;
+  local i2c_test  i2c;
+  local int       ports_running;
+
+  task run();
+    uart     = new();
+    qspi     = new();
+    i2c      = new();
+    uart.env = env;
+    qspi.env = env;
+    i2c.env  = env;
+    env.enable_clocks();
+    // Quad transfers need the flash's quad enable bit.
+    fork
+      qspi.set_quad_enable(0, udma_env::qspi_cfg(4, 1'b0));
+      qspi.set_quad_enable(1, udma_env::qspi_cfg(4, 1'b0));
+    join
+    ports_running = 6;
+    fork
+      uart_port(0);
+      uart_port(1);
+      qspi_port(0);
+      qspi_port(1);
+      i2c_port(0);
+      i2c_port(1);
+      vary_grants();
+    join
+    env.l2_vif.grant_percent = 70;
+    env.wait_idle(20000);
+  endtask
+
+  // randomize() returns 0 if it cannot solve the constraints, or if the solver is missing. The
+  // settings are then not random, so the test stops.
+  function bit randomized(int ok, string what);
+    if (ok == 0) tb_error({what, ": randomize() failed; is the z3 solver installed?"});
+    return ok != 0;
+  endfunction
+
+  task uart_port(int i);
+    random_uart_cfg c = new();
+    while ($realtime < Budget && randomized(c.randomize(), $sformatf("UART%0d", i))) begin
+      tb_info($sformatf("UART%0d: %s", i, c.convert2string()));
+      uart.full_duplex(i, c.div, c.bits, c.parity, c.two_stop, c.length, c.misalign);
+    end
+    ports_running--;
+  endtask
+
+  task qspi_port(int i);
+    random_qspi_cfg c = new();
+    logic [31:0]    cfg;
+    while ($realtime < Budget && randomized(c.randomize(), $sformatf("QSPI%0d", i))) begin
+      tb_info($sformatf("QSPI%0d: %s", i, c.convert2string()));
+      cfg = udma_env::qspi_cfg(c.clkdiv, c.mode3);
+      case (c.op)
+        random_qspi_cfg::ProgramRead: begin
+          qspi.program_page(i, cfg, c.addr, c.length, c.layout, c.quad, c.misalign);
+          qspi.read_data(i, cfg, c.addr, c.length, c.layout, c.quad, c.misalign);
+        end
+        random_qspi_cfg::Read: qspi.read_data(i, cfg, c.addr, c.length, c.layout, c.quad,
+                                              c.misalign);
+        random_qspi_cfg::FullDuplex: qspi.full_duplex(i, cfg, c.length, c.layout, c.misalign);
+        random_qspi_cfg::EraseRead: begin
+          qspi.erase_sector(i, cfg, c.addr);
+          qspi.read_data(i, cfg, c.addr, c.length, c.layout, c.quad, c.misalign);
+        end
+        default: tb_error($sformatf("QSPI%0d: no such operation", i));
+      endcase
+    end
+    ports_running--;
+  endtask
+
+  task i2c_port(int i);
+    random_i2c_cfg c = new();
+    while ($realtime < Budget && randomized(c.randomize(), $sformatf("I2C%0d", i))) begin
+      tb_info($sformatf("I2C%0d: %s", i, c.convert2string()));
+      if (c.missing) begin
+        env.i2c_run(i, udma_env::i2c_write_cmds(c.div, i2c_test::Missing, c.ptr,
+                                                udma_env::random_bytes(c.length)), 0, c.misalign);
+      end else begin
+        i2c.write_read(i, c.div, c.ptr, c.length, c.misalign);
+      end
+    end
+    ports_running--;
+  endtask
+
+  task vary_grants();
+    random_grant_cfg c = new();
+    while (ports_running != 0 && randomized(c.randomize(), "L2 grants")) begin
+      env.l2_vif.grant_percent = c.percent;
+      env.wait_cycles(c.cycles);
+    end
+  endtask
+endclass

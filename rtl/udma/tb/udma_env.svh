@@ -244,18 +244,28 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // I2C
   // ------------------------------------------------------------------------------------------
+  // The list has stalled if no expected bus item is seen for StallCycles, which is 10 ms. One byte
+  // takes about 40 peripheral clock cycles per unit of the divider, at most 25 ns each, so this
+  // allows a divider of up to about 10000.
+  localparam int unsigned StallCycles = 1000000;
+
   task i2c_run(int i, byte_q_t cmds, int unsigned rx_bytes, int unsigned misalign);
-    int unsigned slot, n;
+    int unsigned slot, n, left;
     slot = IdI2c + i + 1;
     if (rx_bytes != 0) begin
       start_channel(slot, RxSaddr, alloc(rx_bytes, misalign), rx_bytes, 0);
     end
     start_channel(slot, TxSaddr, store(cmds, misalign), cmds.size(), 0);
     @(posedge apb_vif.clk);
-    n = 0;
-    while (sb.i2c_expected[i].size() != 0 && n < 1000000) begin
+    n    = 0;
+    left = sb.i2c_expected[i].size();
+    while (sb.i2c_expected[i].size() != 0 && n < StallCycles) begin
       @(posedge apb_vif.clk);
       n++;
+      if (sb.i2c_expected[i].size() != left) begin
+        left = sb.i2c_expected[i].size();
+        n    = 0;
+      end
     end
     if (sb.i2c_expected[i].size() != 0) tb_error($sformatf("I2C%0d: command list stalled", i));
     if (rx_bytes != 0) wait_channel(sb.i2c_rx[i], 20000);

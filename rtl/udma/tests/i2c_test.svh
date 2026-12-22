@@ -12,7 +12,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.5
 //
-// I2C writes, reads and a missing target on both instances. Included by udma_tests_pkg.
+// I2C writes, reads, a missing target and a large drop in bus speed, on both instances. Included by
+// udma_tests_pkg.
 
 class i2c_test extends udma_test_base;
   localparam logic [6:0] Target = 7'h50;
@@ -65,6 +66,7 @@ class i2c_test extends udma_test_base;
     foreach (lengths[k]) write_read(i, 16, 8'($urandom), lengths[k], k % 4);
     env.i2c_run(i, udma_env::i2c_read_cmds(16, Target, 8'h55, 256), 256, 1);
     missing_target(i);
+    divider_drop(i);
     write_read(i, 300, 8'h80, 3, 2);  // divider wider than 8 bits
     status_register(i);
   endtask
@@ -80,6 +82,36 @@ class i2c_test extends udma_test_base;
   task missing_target(int i);
     env.i2c_run(i, udma_env::i2c_write_cmds(20, Missing, 8'h00, udma_env::random_bytes(2)), 0, 0);
     env.i2c_run(i, udma_env::i2c_read_cmds(20, Missing, 8'h00, 2), 2, 0);
+  endtask
+
+  // The divider for an SCL rate. Each bit has four phases of divider + 1 peripheral clock cycles.
+  function int unsigned divider_for(real hz);
+    return int'(1.0e9 / (4.0 * hz * (env.sb.periph_period / 1ns))) - 1;
+  endfunction
+
+  // A device at 400 kHz straight after one at 10 kHz, as on a bus shared by an SMBus device and an
+  // EEPROM. The controller samples SCL and SDA every divider / 4 cycles, and its START must be seen
+  // even if the I2C_CMD_CFG for the fast device comes partway through a slow sampling interval. The
+  // controller takes the I2C_CMD_CFG only after the last phase of the slow STOP, which can end after
+  // i2c_run does. Waiting for that phase, and then a random time of up to four sampling intervals,
+  // moves the I2C_CMD_CFG within the interval.
+  task divider_drop(int i);
+    int unsigned slow, fast;
+    logic [31:0] got;
+    slow = divider_for(10.0e3);
+    fast = divider_for(400.0e3);
+    tb_info($sformatf("I2C%0d: 10 kHz is divider %0d, 400 kHz is divider %0d", i, slow, fast));
+    repeat (4) begin
+      env.i2c_run(i, udma_env::i2c_write_cmds(slow, Target, 8'($urandom),
+                                              udma_env::random_bytes(0)), 0, 0);
+      #((slow + 1 + $urandom_range(slow, 0)) * env.sb.periph_period);
+      env.read_reg(IdI2c + i + 1, I2cStatus, got);
+      env.i2c_run(i, udma_env::i2c_write_cmds(fast, Target, 8'($urandom),
+                                              udma_env::random_bytes(2)), 0, 0);
+      env.read_reg(IdI2c + i + 1, I2cStatus, got);
+      check_eq($sformatf("I2C%0d STATUS after a fast transfer that follows a slow one", i),
+               got, 32'h1);
+    end
   endtask
 
   // BUSY was set by the transfers above, and reading clears it.

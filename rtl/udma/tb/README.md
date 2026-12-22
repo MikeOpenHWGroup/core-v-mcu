@@ -18,13 +18,23 @@ Assisted-by: Anthropic Claude Opus 5.5
 
 A self-checking SystemVerilog testbench for `udma_subsystem`, run with Verilator.
 
+## Requirements
+
+- Verilator 5.054 or later.
+- The Z3 constraint solver, as the `z3` program.
+  `random_test` uses `randomize()`, and Verilator's simulator runs a solver for it.
+  Most Linux distributions package it, for example as `z3` for `apt` or `dnf`.
+  To use another solver, set `VERILATOR_SOLVER` to its command line; the default is `z3 -in`.
+  Without a solver, `randomize()` fails, so every target that runs a simulation checks first.
+- GNU Make, `patch` and `python3`. Verilator needs `python3` as well.
+
 ## Running it
 
 Run these in `rtl/udma/tb`:
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | Builds, then runs every test with three fixed seeds. Fails if any run fails, or if a mutant patch is out of date. |
+| `make ci` | Builds, then runs every test with three fixed seeds, and `random_test` with eight. Fails if any run fails, or if a mutant patch is out of date. |
 | `make test TEST=<name> SEED=<n>` | Builds, then runs one test and prints its log. |
 | `make faults` | Builds, then injects faults and checks that each one is caught. |
 | `make mutants` | Puts known bugs into copies of the RTL, one at a time, and checks that a test fails. |
@@ -43,6 +53,7 @@ These variables can be set on the command line:
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
 | `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
+| `RANDOM_SEEDS` | `1 2 3 4 5 6 7 8` | The seeds of `random_test` in those targets |
 | `JOBS` | number of CPUs (`nproc`) | Threads that Verilator uses to compile the testbench |
 | `VERILATOR` | `verilator` | The Verilator executable |
 
@@ -88,9 +99,21 @@ The tests are in `rtl/udma/tests`:
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
+| `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
 The seed sets the data, the clock periods, the L2 grant delays
 and the power-up value of every flop.
+
+`random_test` picks the settings of each transfer with `randomize()`,
+from the constraints in `random_test.svh`:
+dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
+which flash operation, and how often and for how long L2 grants requests.
+The constraints favor the edges of each range,
+such as one-byte transfers and dividers either side of an 8-bit boundary,
+and keep slow settings short.
+Each transfer prints its settings to the log,
+and the run starts no new transfer after 30 ms of simulated time.
+For a new feature, add its settings and constraints there, along with its directed tests.
 
 ## How checking works
 

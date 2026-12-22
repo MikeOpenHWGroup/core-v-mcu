@@ -751,9 +751,16 @@ class udma_scoreboard;
       end
     end
     foreach (expected_events[i]) begin
-      if (actual_events[i] != expected_events[i]) begin
+      // The summary replaces numbers with N, so "fewer" or "more" is what tells failures apart.
+      if (actual_events[i] < expected_events[i]) begin
         idle = 1'b0;
-        if (verbose) tb_error($sformatf("%s: %0d events, expected %0d", event_name(i),
+        if (verbose) tb_error($sformatf("%s: %0d fewer events than expected (%0d, not %0d)",
+                                        event_name(i), expected_events[i] - actual_events[i],
+                                        actual_events[i], expected_events[i]));
+      end else if (actual_events[i] > expected_events[i]) begin
+        idle = 1'b0;
+        if (verbose) tb_error($sformatf("%s: %0d more events than expected (%0d, not %0d)",
+                                        event_name(i), actual_events[i] - expected_events[i],
                                         actual_events[i], expected_events[i]));
       end
     end

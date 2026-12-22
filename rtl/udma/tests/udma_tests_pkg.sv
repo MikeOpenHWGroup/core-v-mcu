@@ -28,6 +28,7 @@ package udma_tests_pkg;
   `include "qspi_test.svh"
   `include "i2c_test.svh"
   `include "concurrent_test.svh"
+  `include "random_test.svh"
 
   function automatic udma_test_base create_test(string name);
     csr_test        csr;
@@ -35,6 +36,7 @@ package udma_tests_pkg;
     qspi_test       qspi;
     i2c_test        i2c;
     concurrent_test concurrent;
+    random_test     random;
     case (name)
       "csr_test": begin
         csr = new();
@@ -55,6 +57,10 @@ package udma_tests_pkg;
       "concurrent_test": begin
         concurrent = new();
         return concurrent;
+      end
+      "random_test": begin
+        random = new();
+        return random;
       end
       default: return null;
     endcase
