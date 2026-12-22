@@ -29,7 +29,7 @@ module dc_token_ring(clk, rstn, enable, state);
             state <= next_state;
     end
 
-    always @(enable, state)
+    always_comb
     begin
         if (enable)
             next_state = {state[BUFFER_DEPTH - 2 : 0], state[BUFFER_DEPTH - 1]};
