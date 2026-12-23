@@ -30,7 +30,7 @@ Features
 - Includes an optional parity bit at the end of the data bits during transmission or checks the parity bit in case of a reception.
 - One configuration CSR, ``UART_SETUP`` to configure both the transmit and receive blocks.
 - Tx and Rx channels are fully decoupled and support full-duplex communication.
-- Baud rate is determined by configuring a counter, which is driven by ``ref_clk``. The counter is configured with a divisor (``DIV`` bit of ``UART_SETUP``) that determines how many ref_clk cycles correspond to one baud cycle.
+- Baud rate is determined by configuring a counter, which is driven by ``ref_clk``. The counter is configured with a divisor (``DIV`` bit of ``UART_SETUP``): each bit lasts DIV + 1 ref_clk cycles.
 - Supports both polling and interrupt mode.
 
 Block Architecture
@@ -403,8 +403,8 @@ UART_SETUP
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
 | Field         |  Bits | Access | Default    | Description                                                               |
 +===============+=======+========+============+===========================================================================+
-| DIV           | 31:16 |   RW   |   0x0      | The baud rate is determined by the period of the ref_clk.                 |
-|               |       |        |            | divided by the value of DIV; should be non-zero for valid baud rate       |
+| DIV           | 31:16 |   RW   |   0x0      | Each bit lasts DIV + 1 ref_clk cycles, so the baud rate is the ref_clk    |
+|               |       |        |            | frequency divided by (DIV + 1). Must be at least 2 for a valid baud rate  |
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
 | EN_RX         |   9:9 |   RW   |   0x0      | Enable the uDMA UART to read data from external device.                   |
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
@@ -483,7 +483,7 @@ Clock Enable, Reset & Configure uDMA UART
 - Configure uDMA Core's PERIPH_CLK_ENABLE to enable uDMA UART's peripheral clock. A peripheral clock is used to calculate the baud rate in uDMA UART.
 - Configure uDMA Core's PERIPH_RESET CSR to issue a reset signal to uDMA UART. It acts as a soft reset for uDMA UART.
 - Configure UART operation using SETUP CSR. Refer to the CSR details for detailed information.
-- The DIV bit of UART SETUP should be updated with a non-zero value, as it is used for baud-rate calculation. The baud rate is determined by the period of the ref_clk divided by the value of DIV.
+- The DIV field of UART_SETUP must be at least 2. Each bit lasts DIV + 1 ref_clk cycles, so the baud rate is the ref_clk frequency divided by (DIV + 1): for a baud rate B, set DIV to round(f_ref_clk / B) - 1.
 
 Tx Operation
 ^^^^^^^^^^^^
