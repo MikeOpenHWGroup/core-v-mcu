@@ -54,7 +54,7 @@ These variables can be set on the command line:
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
 | `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
 | `RANDOM_SEEDS` | `1 2 3 4 5 6 7 8` | The seeds of `random_test` in those targets |
-| `JOBS` | number of CPUs (`nproc`) | Threads that Verilator uses to compile the testbench |
+| `JOBS` | half the CPUs (`nproc` / 2), at least 1 | Threads that Verilator uses to compile the testbench |
 | `VERILATOR` | `verilator` | The Verilator executable |
 
 ### Output
@@ -88,7 +88,7 @@ Make runs one at a time unless you add `-j`.
 Choose `<n>` to suit the machine, and leave room for other users on a shared one.
 
 `JOBS` is separate: it sets the threads for the Verilator compile, not the number of simulations.
-On a shared machine, you may want to set it lower than its default, for example `JOBS=4`.
+Its default leaves half the CPUs free for other work; set it with, for example, `JOBS=4`.
 
 The tests are in `rtl/udma/tests`:
 

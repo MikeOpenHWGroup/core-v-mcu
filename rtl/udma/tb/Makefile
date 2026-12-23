@@ -24,7 +24,8 @@ TEST      ?= csr_test
 SEED      ?= 1
 FAULT     ?= none
 WAVES     ?= 0
-JOBS      ?= $(shell nproc)
+# Verilator compile threads: half the CPUs, and at least 1.
+JOBS      ?= $(shell n=$$(nproc); echo $$(( n > 1 ? n / 2 : 1 )))
 
 TESTS        := csr_test uart_test qspi_test i2c_test concurrent_test
 CI_SEEDS     ?= 1 2 3
