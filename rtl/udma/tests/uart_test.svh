@@ -12,9 +12,15 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.5
 //
-// UART TX and RX through L2 on both instances. Included by udma_tests_pkg.
+// UART TX and RX through L2 and through the DATA register, receive overflow, RX_CLEAN_FIFO, one
+// direction at a time, parity errors and the extremes of the divider, on both instances. Included
+// by udma_tests_pkg.
 
 class uart_test extends udma_test_base;
+  localparam logic [31:0] RxIrqEn     = 32'h1;   // IRQ_EN.RX_IRQ_EN
+  localparam logic [31:0] ErrIrqEn    = 32'h2;   // IRQ_EN.ERR_IRQ_EN
+  localparam logic [31:0] RxPollingEn = 32'h10;  // UART_SETUP.RX_POLLING_EN
+  localparam logic [31:0] RxCleanFifo = 32'h20;  // UART_SETUP.RX_CLEAN_FIFO
 
   task run();
     env.enable_clocks();
@@ -35,7 +41,13 @@ class uart_test extends udma_test_base;
     full_duplex(i, 10, 8, 1'b1, 1'b0, 200, 1);  // longer than any internal buffer
     back_to_back(i);
     polled_receive(i);
+    polling_mode(i);
+    overflow(i);
+    clean_fifo(i);
+    one_direction(i);
     parity_errors(i);
+    dividers(i);
+    unused_offset(i);
   endtask
 
   task full_duplex(int i, int unsigned div, int unsigned bits, bit parity, bit two_stop,
@@ -56,53 +68,169 @@ class uart_test extends udma_test_base;
     drain(i);
   endtask
 
+  // The next character in DATA, and VALID before and after reading it.
+  task read_char(int i, logic [7:0] data, string what);
+    logic [31:0] got;
+    env.read_reg(IdUart + i + 1, UartValid, got);
+    check_eq($sformatf("UART%0d VALID %s", i, what), got, 32'h1);
+    env.read_reg(IdUart + i + 1, UartData, got);
+    check_eq($sformatf("UART%0d DATA %s", i, what), got, {24'h0, data});
+    env.wait_cycles(20);
+    env.read_reg(IdUart + i + 1, UartValid, got);
+    check_eq($sformatf("UART%0d VALID after reading DATA %s", i, what), got, 32'h0);
+  endtask
+
   // With the RX interrupt enabled, characters go to the DATA register instead of L2.
   task polled_receive(int i);
-    logic [31:0] got;
-    logic [7:0]  data;
-    env.write_reg(IdUart + i + 1, UartIrqEn, 32'h1);
+    logic [7:0] data;
+    env.write_reg(IdUart + i + 1, UartIrqEn, RxIrqEn);
     env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0);
     repeat (4) begin
       data = 8'($urandom);
       env.uart_send(i, data, 1'b0, 1'b0);
       env.wait_cycles(100);
-      env.read_reg(IdUart + i + 1, UartValid, got);
-      check_eq($sformatf("UART%0d VALID", i), got, 32'h1);
-      env.read_reg(IdUart + i + 1, UartData, got);
-      check_eq($sformatf("UART%0d DATA", i), got, {24'h0, data});
-      env.wait_cycles(20);
-      env.read_reg(IdUart + i + 1, UartValid, got);
-      check_eq($sformatf("UART%0d VALID after read", i), got, 32'h0);
+      read_char(i, data, "with RX_IRQ_EN");
     end
     env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
   endtask
 
-  task parity_errors(int i);
+  // RX_POLLING_EN also sends characters to DATA, and there is no character event, even with
+  // RX_IRQ_EN set.
+  task polling_mode(int i);
+    logic [7:0] data;
+    for (int irq = 0; irq < 2; irq++) begin
+      env.write_reg(IdUart + i + 1, UartIrqEn, irq != 0 ? RxIrqEn : 32'h0);
+      env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+      repeat (2) begin
+        data = 8'($urandom);
+        env.uart_send(i, data, 1'b0, 1'b0);
+        env.wait_cycles(100);
+        read_char(i, data, "in polling mode");
+      end
+    end
+    env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
+  endtask
+
+  // When only DATA reads empty the RX FIFO, it holds one character: its full detector counts it as
+  // full while two or fewer of its four places are free. Each further character is lost, sets
+  // OVERFLOW_ERR and, with ERR_IRQ_EN, raises the error event.
+  task overflow(int i);
     logic [31:0] got;
-    env.write_reg(IdUart + i + 1, UartIrqEn, 32'h2);
-    env.uart_setup(i, 12, 8, 1'b1, 1'b0, 0);
-    repeat (2) begin
-      env.uart_send(i, 8'($urandom), 1'b1, 1'b0);
+    byte_q_t     sent;
+    for (int err_irq = 0; err_irq < 2; err_irq++) begin
+      env.write_reg(IdUart + i + 1, UartIrqEn, err_irq != 0 ? ErrIrqEn : 32'h0);
+      env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+      sent = udma_env::random_bytes($urandom_range(4, 2));
+      foreach (sent[k]) begin
+        if (k > 0) env.sb.expect_uart_overflow(i);
+        env.uart_send(i, sent[k], 1'b0, 1'b0);
+      end
       env.wait_cycles(100);
       env.read_reg(IdUart + i + 1, UartError, got);
-      check_eq($sformatf("UART%0d parity error flag", i), got, 32'h2);
+      check_eq($sformatf("UART%0d ERROR after an overflow", i), got, 32'h1);
       env.read_reg(IdUart + i + 1, UartError, got);
       check_eq($sformatf("UART%0d ERROR after read", i), got, 32'h0);
+      read_char(i, sent[0], "after an overflow");
+    end
+    env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
+  endtask
+
+  // RX_CLEAN_FIFO empties the RX FIFO, including the character waiting in DATA, and leaves the
+  // other UART_SETUP fields as they were, whatever the other bits of the write.
+  task clean_fifo(int i);
+    logic [31:0] setup, got;
+    logic [7:0]  data;
+    env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+    env.read_reg(IdUart + i + 1, UartSetup, setup);
+    env.uart_send(i, 8'($urandom), 1'b0, 1'b0);  // left in the FIFO
+    env.wait_cycles(100);
+    env.write_reg(IdUart + i + 1, UartSetup, $urandom | RxCleanFifo);
+    env.wait_cycles(20);
+    env.read_reg(IdUart + i + 1, UartSetup, got);
+    check_eq($sformatf("UART%0d SETUP after RX_CLEAN_FIFO", i), got, setup);
+    env.read_reg(IdUart + i + 1, UartValid, got);
+    check_eq($sformatf("UART%0d VALID after RX_CLEAN_FIFO", i), got, 32'h0);
+    data = 8'($urandom);
+    env.uart_send(i, data, 1'b0, 1'b0);
+    env.wait_cycles(100);
+    read_char(i, data, "after RX_CLEAN_FIFO");
+  endtask
+
+  // With only EN_TX set, the DUT ignores characters sent to it. With only EN_RX set, its TX line
+  // stays high.
+  task one_direction(int i);
+    logic [31:0] got;
+    int unsigned low;
+    bit          done;
+    env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn, 1'b1, 1'b0);
+    fork
+      env.uart_tx(i, udma_env::random_bytes(6), 0);
+      repeat (3) env.uart_vif[i].send(8'($urandom), 1'b0);  // RX is off, so nothing expects it
+    join
+    drain(i);
+    env.read_reg(IdUart + i + 1, UartValid, got);
+    check_eq($sformatf("UART%0d VALID with only EN_TX", i), got, 32'h0);
+
+    env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0, 1'b0, 1'b1);
+    low  = 0;
+    done = 1'b0;
+    fork
+      begin
+        env.uart_rx(i, udma_env::random_bytes(6), 0);
+        done = 1'b1;
+      end
+      while (!done) begin
+        env.wait_cycles(1);
+        if (env.uart_vif[i].dut_tx !== 1'b1) low++;
+      end
+    join
+    drain(i);
+    check_eq($sformatf("UART%0d cycles with TX low with only EN_RX", i), low, 0);
+  endtask
+
+  // A character with bad parity is dropped and sets PARITY_ERR, with and without ERR_IRQ_EN.
+  task parity_errors(int i);
+    logic [31:0] got;
+    for (int err_irq = 0; err_irq < 2; err_irq++) begin
+      env.write_reg(IdUart + i + 1, UartIrqEn, err_irq != 0 ? ErrIrqEn : 32'h0);
+      env.uart_setup(i, 12, 8, 1'b1, 1'b0, 0);
+      repeat (2) begin
+        env.uart_send(i, 8'($urandom), 1'b1, 1'b0);
+        env.wait_cycles(100);
+        env.read_reg(IdUart + i + 1, UartError, got);
+        check_eq($sformatf("UART%0d parity error flag", i), got, 32'h2);
+        env.read_reg(IdUart + i + 1, UartError, got);
+        check_eq($sformatf("UART%0d ERROR after read", i), got, 32'h0);
+      end
     end
     env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
     full_duplex(i, 12, 8, 1'b1, 1'b0, 4, 0);  // still working afterwards
   endtask
 
-  // Changing the format needs an idle line.
+  // The smallest dividers that work, and the largest. A bit lasts divider + 1 cycles.
+  task dividers(int i);
+    for (int unsigned div = 2; div <= 7; div++) full_duplex(i, div, 8, 1'b1, 1'b0, 4, 0);
+    full_duplex(i, 65535, 5, 1'b0, 1'b0, 1, 0);
+  endtask
+
+  // The offsets after DATA hold no register.
+  task unused_offset(int i);
+    logic [31:0] got;
+    logic [6:0]  offset;
+    offset = 7'(4 * $urandom_range(31, UartData / 4 + 1));
+    env.read_reg(IdUart + i + 1, offset, got);
+    check_eq($sformatf("UART%0d read of an unused offset", i), got, 32'h0);
+  endtask
+
+  // Changing the format needs an idle line. The limit allows 5 ms and two frames of 12 bits.
   task drain(int i);
-    int unsigned n;
-    n = 0;
+    realtime limit;
+    limit = $realtime + 5ms + 24 * env.uart_vif[i].bit_time;
     while ((env.sb.uart_tx_expected[i].size() != 0 || env.sb.uart_rx[i].busy() ||
-            env.sb.uart_tx[i].busy()) && n < 500000) begin
+            env.sb.uart_tx[i].busy()) && $realtime < limit) begin
       env.wait_cycles(20);
-      n += 20;
     end
-    if (n >= 500000) tb_error($sformatf("UART%0d: transfer did not finish", i));
+    if ($realtime >= limit) tb_error($sformatf("UART%0d: transfer did not finish", i));
     env.wait_cycles(400);  // let the last stop bits finish
   endtask
 endclass

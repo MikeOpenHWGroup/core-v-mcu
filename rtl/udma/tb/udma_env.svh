@@ -155,12 +155,12 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // The DUT samples the format when TX or RX goes from disabled to enabled.
   task uart_setup(int i, int unsigned div, int unsigned data_bits, bit parity, bit two_stop,
-                  logic [31:0] extra);
+                  logic [31:0] extra, bit en_tx = 1'b1, bit en_rx = 1'b1);
     uart_setup_t setup;
     setup           = '0;
     setup.div       = 16'(div);
-    setup.en_rx     = 1'b1;
-    setup.en_tx     = 1'b1;
+    setup.en_rx     = en_rx;
+    setup.en_tx     = en_tx;
     setup.stop_bits = two_stop;
     setup.bits      = 2'(data_bits - 5);
     setup.parity_en = parity;

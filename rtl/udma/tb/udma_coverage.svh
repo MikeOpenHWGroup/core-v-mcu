@@ -87,15 +87,22 @@ class udma_coverage;
   // ------------------------------------------------------------------------------------------
   // UART
   // ------------------------------------------------------------------------------------------
-  // One sample for each write to UART_SETUP that enables the UART or empties its RX FIFO.
+  // One sample for each write to UART_SETUP that enables the UART or empties its RX FIFO. A write
+  // that empties the FIFO changes no other field, so only the other writes count for the format.
   covergroup cg_uart_setup with function sample(logic [31:0] setup);
-    cp_bits: coverpoint setup[2:1] iff (setup[9:8] != 0) {
+    cp_bits: coverpoint setup[2:1] iff (setup[9:8] != 0 && !setup[5]) {
       bins bits_5 = {0}; bins bits_6 = {1}; bins bits_7 = {2}; bins bits_8 = {3};
     }
-    cp_parity: coverpoint setup[0] iff (setup[9:8] != 0) {bins off = {0}; bins on = {1};}
-    cp_stop: coverpoint setup[3] iff (setup[9:8] != 0) {bins one = {0}; bins two = {1};}
-    cp_enable: coverpoint setup[9:8] {bins tx_only = {1}; bins rx_only = {2}; bins both = {3};}
-    cp_div: coverpoint setup[31:16] iff (setup[9:8] != 0) {
+    cp_parity: coverpoint setup[0] iff (setup[9:8] != 0 && !setup[5]) {
+      bins off = {0}; bins on = {1};
+    }
+    cp_stop: coverpoint setup[3] iff (setup[9:8] != 0 && !setup[5]) {
+      bins one = {0}; bins two = {1};
+    }
+    cp_enable: coverpoint setup[9:8] iff (!setup[5]) {
+      bins tx_only = {1}; bins rx_only = {2}; bins both = {3};
+    }
+    cp_div: coverpoint setup[31:16] iff (setup[9:8] != 0 && !setup[5]) {
       bins to_7 = {[1:7]}; bins to_255 = {[8:255]}; bins over_8_bits = {[256:65535]};
     }
     cp_clean_fifo: coverpoint setup[5] {bins clean = {1};}

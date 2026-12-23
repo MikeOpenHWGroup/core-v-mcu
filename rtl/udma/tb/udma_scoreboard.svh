@@ -416,10 +416,11 @@ class udma_scoreboard;
   function void on_apb_write(logic [11:0] addr, logic [31:0] data);
     int unsigned slot, id;
     logic [6:0]  offset;
-    shadow[addr] = data;
-    if (trace) tb_info($sformatf("APB write 0x%03h = 0x%08h", addr, data));
     slot   = int'(addr[11:7]);
     offset = addr[6:0];
+    // A UART_SETUP write that sets RX_CLEAN_FIFO changes none of the other fields.
+    if (!(slot > IdUart && slot <= IdQspi && offset == UartSetup && data[5])) shadow[addr] = data;
+    if (trace) tb_info($sformatf("APB write 0x%03h = 0x%08h", addr, data));
     if (slot == 0 || csr_mode) return;
     id = slot - 1;
     if (id < IdQspi) begin
@@ -531,6 +532,13 @@ class udma_scoreboard;
       end
       if (to_dma) uart_rx[i].rx_expected.push_back(data & uart_char_mask(i));
     end
+  endfunction
+
+  // Called just before a link partner sends a character that the DUT has no room for.
+  function void expect_uart_overflow(int i);
+    logic [31:0] irq_en;
+    irq_en = get_shadow(IdUart + i + 1, UartIrqEn);
+    if (irq_en[1]) expected_events[event_line(IdUart + i, EvUartError)]++;
   endfunction
 
   function uart_delivery_e uart_delivery(bit bad_parity, bit to_dma, bit err_irq_en,
