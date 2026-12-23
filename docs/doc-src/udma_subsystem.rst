@@ -583,11 +583,11 @@ UDMA_CFG_EVT
 +============+=======+========+============+=============================================================+
 | CMP_EVENT3 | 31:24 |  RW    |       0x00 | Compare value for event detection                           |
 +------------+-------+--------+------------+-------------------------------------------------------------+
-| CMP_EVENT2 | 23:16 |  RW    |       0x01 | Compare value for event detection                           |
+| CMP_EVENT2 | 23:16 |  RW    |       0x00 | Compare value for event detection                           |
 +------------+-------+--------+------------+-------------------------------------------------------------+
-| CMP_EVENT1 |  15:8 |  RW    |       0x02 | Compare value for event detection                           |
+| CMP_EVENT1 |  15:8 |  RW    |       0x00 | Compare value for event detection                           |
 +------------+-------+--------+------------+-------------------------------------------------------------+
-| CMP_EVENT0 |   7:0 |  RW    |       0x03 | Compare value for event detection                           |
+| CMP_EVENT0 |   7:0 |  RW    |       0x00 | Compare value for event detection                           |
 +------------+-------+--------+------------+-------------------------------------------------------------+
 
 UDMA_RST
@@ -635,6 +635,10 @@ Event Detection
 ^^^^^^^^^^^^^^^^
 - Configure APB event controller to generate software events. APB event controller will pass the event ID to uDMA core.
 - Update UDMA_CFG_EVT register with the expected ID.
+  The event IDs are listed in the :ref:`event ID table <apb_event_ids>` of the APB event controller.
+  Do this before unmasking any event in the PR_MASK CSRs of the APB event controller:
+  all four fields reset to 0, so until UDMA_CFG_EVT is written,
+  an event with ID 0 (the RX channel event of uDMA UART 0) asserts all four event outputs.
 - uDMA core compares the value recived from APB event controller with the value present in UDMA_CFG_EVT register.
 - If the values are equal it generates an event to uDMA peripherals.
 

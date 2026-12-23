@@ -68,6 +68,8 @@ APB event controller has three category of event sources, each of these sources 
 
 The above 3 events sources combined result in 169 (160(Peripheral events) + 8 APB events + 1 (low speed clock event)) event.
 
+.. _apb_event_ids:
+
 Each input event is allocated an ID. The below table shows the mapping of the event sources with input pins of the ABP event controller and event IDs associated for each source.
 
 +-------------------------------------+----------------------------+------------+--------------------------------------+
