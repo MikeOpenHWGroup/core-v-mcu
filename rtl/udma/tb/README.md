@@ -124,11 +124,30 @@ Tests only start activity. The scoreboard predicts the result and does the check
   and compares what the DUT writes to L2 with what the peripheral models sent.
 - Every L2 access must belong to an active channel and have the next expected address.
 - Every event must be predicted, and every predicted event must happen.
+- A UART that receives a character while its RX FIFO is full drops it and flags an overflow.
+  This is legal, so the scoreboard expects the loss and the error event,
+  and the environment sends another character so that the transfer completes.
+  It learns of the overflow from the receiver's flag inside the DUT,
+  because no output shows it while the error interrupt is off.
 - The I2C model checks that SDA is stable for at least 50 ns before SCL rises.
   This is the shortest setup time that any I2C mode up to Fast-mode Plus allows.
 - At the end of a test, nothing may be left over, and the flash contents must match.
 
 Tests directly check only register values, such as the UART's `DATA` register.
+
+### L2 buffers
+
+`udma_env::alloc` gives each transfer its own buffer, in order from address `0x1000`.
+No two buffers overlap or share a word.
+Nothing is freed: when a buffer would not fit, allocation starts again at `0x1000`,
+and nothing checks that the reused memory is no longer in use.
+Each restart is logged, and the end of each test logs the number of restarts
+and the highest address reached.
+
+The top 4 KB of L2 is kept for `alloc_top`, which places a buffer so that it ends
+on the last byte of L2.
+`uart_test` uses it for one TX and one RX transfer, and coverage records it.
+No test runs a transfer past the top of L2, because the manual does not say what should happen.
 
 ### Checks inside the DUT
 
@@ -261,7 +280,6 @@ The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a se
 - `REG_CFG_EVT` is checked as a register, but event matching on `event_data_i` is not tested.
 - These are not tested:
   - continuous mode
-  - UART overflow
   - QSPI repeat, check, wait and `SETUP_UCA`/`SETUP_UCS` commands, and LSB first
   - QSPI chip selects other than those wired to each flash and to the SPI device (chip select 3)
   - I2C arbitration loss and clock stretching

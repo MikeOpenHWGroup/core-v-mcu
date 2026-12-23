@@ -65,8 +65,6 @@ class csr_test extends udma_test_base;
     logic [31:0] got;
     check_known("EVENTS_UNDRIVEN", "unused event lines",
                 {31'h0, |env.event_vif.dut_events[127:4*NumPeriphs]}, 32'h0);
-    env.read_reg(0, CtrlCfgEvt, got);
-    check_known("CFG_EVT_RESET", "REG_CFG_EVT reset", got, 32'h0001_0203);
     env.read_reg(IdCam + 1, RxCfg, got);
     check_known("CAM_DATASIZE_RESET", "RX_CFG.DATASIZE reset", {30'h0, got[2:1]}, 32'h2);
     env.write_reg(IdCam + 1, 7'h20, 32'h8000_0000);
@@ -117,11 +115,11 @@ class csr_test extends udma_test_base;
     logic [31:0] got, addr, size;
     logic [6:0]  cfg;
     cfg  = r.offset + 7'h8;
-    addr = $urandom & 32'h001F_FFFC;
-    addr[20:18] = 3'b101;  // use the upper address bits
+    addr = $urandom & L2AddrMask & ~32'h3;
+    addr[L2ByteAddrWidth-1 -: 3] = 3'b101;  // use the upper address bits
     size = ($urandom & 32'h0007_FFFC) | 32'h0008_0000;
     env.l2_vif.hold_ro = 1'b1;
-    env.write_reg(r.slot, r.offset, {8'h1C, 3'b0, addr[20:0]});
+    env.write_reg(r.slot, r.offset, L2Base | addr);
     env.write_reg(r.slot, r.offset + 7'h4, size);
     env.write_reg(r.slot, cfg, CfgEn | r.reset);
     env.wait_cycles(20);

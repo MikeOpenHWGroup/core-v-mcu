@@ -32,13 +32,14 @@ class udma_channel;
   int unsigned beat_bytes;
 
   typedef struct {
-    logic [20:0] addr;
+    l2_addr_t addr;
     int unsigned size;
     int unsigned beat;
   } transfer_t;
 
   transfer_t   pending [$];  // the first entry is in progress
   byte_q_t     rx_expected;  // RX: bytes that must be written to L2, in order
+  int unsigned lost = 0;     // RX: dropped characters that are still in rx_expected
   bit          second_half = 1'b0;  // TX: an unaligned beat still needs its second word
 
   function new(string name, int unsigned event_id, bit is_rx, bit fixed_size,
@@ -50,7 +51,7 @@ class udma_channel;
     this.beat_bytes = beat_bytes;
   endfunction
 
-  function void start(logic [20:0] addr, int unsigned size, int unsigned beat);
+  function void start(l2_addr_t addr, int unsigned size, int unsigned beat);
     transfer_t t;
     t.addr = addr;
     t.size = size;
@@ -66,17 +67,17 @@ class udma_channel;
     if (bytes >= pending[0].size) begin
       void'(pending.pop_front());
     end else begin
-      pending[0].addr += 21'(bytes);
+      pending[0].addr += l2_addr_t'(bytes);
       pending[0].size -= bytes;
     end
   endfunction
 
   // TX: consume a word read at addr. Returns 0 if this channel did not need it.
-  function bit match_read(logic [20:0] addr);
-    logic [20:0] first;
+  function bit match_read(l2_addr_t addr);
+    l2_addr_t first;
     bit          crosses;
     if (!busy()) return 1'b0;
-    first   = {pending[0].addr[20:2], 2'b00};
+    first   = {pending[0].addr[L2ByteAddrWidth-1:2], 2'b00};
     crosses = (int'(pending[0].addr[1:0]) + pending[0].beat) > 4;
     if (!second_half) begin
       if (addr != first) return 1'b0;
@@ -85,7 +86,7 @@ class udma_channel;
         return 1'b1;
       end
     end else begin
-      if (addr != first + 21'd4) return 1'b0;
+      if (addr != first + l2_addr_t'(4)) return 1'b0;
       second_half = 1'b0;
     end
     advance(pending[0].beat);
@@ -195,6 +196,8 @@ class udma_scoreboard;
 
   // Expected pin activity
   byte_q_t                uart_tx_expected [2];
+  int unsigned            uart_overflows_seen [2];
+  int unsigned            uart_rx_short [2];  // characters an RX transfer still needs after losses
   bus_item_t              i2c_expected [2][$];
   word_q_t                qspi_tx_words [2];  // TX beats waiting for a TX_DATA command
   udma_flash_ref          flash_ref [2];
@@ -262,12 +265,38 @@ class udma_scoreboard;
           if (apb_vif.pwrite) on_apb_write(apb_vif.paddr, apb_vif.pwdata);
           else on_apb_read(apb_vif.paddr, apb_vif.prdata);
         end
+        check_uart_overflows();  // before check_events: the error event comes later
         check_events();
         check_pins();
         check_l2();
       end
     end
   endtask
+
+  // A UART that finds its RX FIFO full drops the character and flags an overflow. Losses are
+  // legal, so they are expected here, as the DUT reports them.
+  function void check_uart_overflows();
+    logic [31:0] irq_en;
+    for (int i = 0; i < 2; i++) begin
+      while (uart_overflows_seen[i] < uart_vif[i].overflows) begin
+        uart_overflows_seen[i]++;
+        cov.cg_uart_overflow.sample(uart_rx[i].busy());
+        irq_en = get_shadow(IdUart + i + 1, UartIrqEn);
+        if (irq_en[1]) expected_events[event_line(IdUart + i, EvUartError)]++;
+        if (uart_rx[i].busy()) begin
+          uart_rx[i].lost++;
+          uart_rx_short[i]++;
+        end
+      end
+    end
+  endfunction
+
+  // Characters that RX transfers on UART i are short of because of losses. The caller sends that
+  // many more.
+  function int unsigned take_uart_rx_short(int i);
+    take_uart_rx_short = uart_rx_short[i];
+    uart_rx_short[i]   = 0;
+  endfunction
 
   function void check_events();
     logic [127:0] ev;
@@ -317,13 +346,13 @@ class udma_scoreboard;
 
   function void check_l2();
     if (csr_mode) return;
-    if (l2_vif.ro_req && l2_vif.ro_gnt) on_l2_read(l2_vif.ro_addr[20:0]);
+    if (l2_vif.ro_req && l2_vif.ro_gnt) on_l2_read(l2_vif.ro_addr[L2ByteAddrWidth-1:0]);
     if (l2_vif.wo_req && l2_vif.wo_gnt) begin
-      on_l2_write(l2_vif.wo_addr[20:0], l2_vif.wo_wdata, l2_vif.wo_be);
+      on_l2_write(l2_vif.wo_addr[L2ByteAddrWidth-1:0], l2_vif.wo_wdata, l2_vif.wo_be);
     end
   endfunction
 
-  function void on_l2_read(logic [20:0] addr);
+  function void on_l2_read(l2_addr_t addr);
     check_count++;
     if (trace) tb_info($sformatf("L2 read  0x%06h", addr));
     foreach (channels[i]) begin
@@ -335,15 +364,17 @@ class udma_scoreboard;
     tb_error($sformatf("L2 read at 0x%06h does not belong to an active TX channel", addr));
   endfunction
 
-  function void on_l2_write(logic [20:0] addr, logic [31:0] data, logic [3:0] be);
+  function void on_l2_write(l2_addr_t addr, logic [31:0] data, logic [3:0] be);
     if (trace) tb_info($sformatf("L2 write 0x%06h = 0x%08h, be %04b", addr, data, be));
     if (be == 4'h0) tb_error("L2 write with no byte enabled");
     for (int unsigned b = 0; b < 4; b++) begin
-      if (be[b]) on_l2_write_byte(addr + 21'(b), data[8*b +: 8] ^ {7'b0, l2_vif.fault_wdata});
+      if (be[b]) begin
+        on_l2_write_byte(addr + l2_addr_t'(b), data[8*b +: 8] ^ {7'b0, l2_vif.fault_wdata});
+      end
     end
   endfunction
 
-  function void on_l2_write_byte(logic [20:0] addr, logic [7:0] data);
+  function void on_l2_write_byte(l2_addr_t addr, logic [7:0] data);
     logic [7:0] exp;
     foreach (channels[i]) begin
       if (channels[i].is_rx && channels[i].busy() && channels[i].pending[0].addr == addr) begin
@@ -351,6 +382,13 @@ class udma_scoreboard;
         if (channels[i].rx_expected.size() == 0) begin
           tb_error($sformatf("%s wrote 0x%02h, but no data was expected", channels[i].name, data));
         end else begin
+          // At the first byte after a lost character, the lost one is at the head of the queue.
+          // If both are the same, the loss shows up at a later byte, with the same result.
+          while (channels[i].lost != 0 && channels[i].rx_expected.size() > 1 &&
+                 data != channels[i].rx_expected[0] && data == channels[i].rx_expected[1]) begin
+            void'(channels[i].rx_expected.pop_front());
+            channels[i].lost--;
+          end
           exp = channels[i].rx_expected.pop_front();
           check_eq($sformatf("%s data at L2 0x%06h", channels[i].name, addr), {24'b0, data},
                    {24'b0, exp});
@@ -472,24 +510,26 @@ class udma_scoreboard;
                               logic [6:0] base);
     logic [31:0] cfg;
     logic [1:0]  datasize;
+    l2_addr_t    addr;
     int unsigned beat, busy_channels;
     cfg      = get_shadow(slot, base + 7'h8);
     datasize = cfg[2:1];  // 0, 1 or 2 for 1, 2 or 4 bytes
     beat     = ch.fixed_size ? ch.beat_bytes : (1 << datasize);
     busy_channels = 0;
     foreach (channels[k]) if (channels[k] != ch && channels[k].busy()) busy_channels++;
-    cov.transfer(kind, i, 21'(get_shadow(slot, base)), get_shadow(slot, base + 7'h4), beat, cfg[0],
-                 ch.busy(), busy_channels);
-    ch.start(21'(get_shadow(slot, base)), get_shadow(slot, base + 7'h4), beat);
+    addr = l2_addr_t'(get_shadow(slot, base));
+    cov.transfer(kind, i, addr, get_shadow(slot, base + 7'h4), beat, cfg[0], ch.busy(),
+                 busy_channels);
+    ch.start(addr, get_shadow(slot, base + 7'h4), beat);
     expected_events[ch.event_id]++;
   endfunction
 
   function byte_q_t read_buffer(int unsigned slot, logic [6:0] base);
     byte_q_t     q;
-    logic [20:0] addr;
-    addr = 21'(get_shadow(slot, base));
+    l2_addr_t addr;
+    addr = l2_addr_t'(get_shadow(slot, base));
     for (int unsigned i = 0; i < get_shadow(slot, base + 7'h4); i++) begin
-      q.push_back(l2_vif.mem.data[addr + 21'(i)]);
+      q.push_back(l2_vif.mem.data[addr + l2_addr_t'(i)]);
     end
     return q;
   endfunction
@@ -532,13 +572,6 @@ class udma_scoreboard;
       end
       if (to_dma) uart_rx[i].rx_expected.push_back(data & uart_char_mask(i));
     end
-  endfunction
-
-  // Called just before a link partner sends a character that the DUT has no room for.
-  function void expect_uart_overflow(int i);
-    logic [31:0] irq_en;
-    irq_en = get_shadow(IdUart + i + 1, UartIrqEn);
-    if (irq_en[1]) expected_events[event_line(IdUart + i, EvUartError)]++;
   endfunction
 
   function uart_delivery_e uart_delivery(bit bad_parity, bit to_dma, bit err_irq_en,
@@ -734,6 +767,11 @@ class udma_scoreboard;
         idle = 1'b0;
         if (verbose) tb_error($sformatf("%s: transfer incomplete, %0d bytes left",
                                         channels[i].name, channels[i].pending[0].size));
+      end
+      // Once a channel is idle, what is left of rx_expected can only be lost characters.
+      if (!channels[i].busy() && channels[i].rx_expected.size() <= channels[i].lost) begin
+        channels[i].rx_expected.delete();
+        channels[i].lost = 0;
       end
       if (channels[i].rx_expected.size() != 0) begin
         idle = 1'b0;

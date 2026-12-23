@@ -35,7 +35,12 @@ class udma_env;
 
   // "std::" is needed because Verilator 5.054 does not find semaphore after a covergroup.
   local std::semaphore apb_lock;
-  local logic [20:0]   next_buffer = 21'h001000;
+  localparam l2_addr_t FirstBuffer = 'h1000;
+  // The top 4 KB of L2 is kept for buffers that alloc_top places against the top.
+  localparam int unsigned TopRegion = L2Bytes - 'h1000;
+  local l2_addr_t      next_buffer = FirstBuffer;
+  int unsigned         alloc_wraps = 0;
+  l2_addr_t            alloc_high  = FirstBuffer;  // the highest next_buffer reached
 
   function new();
     sb       = new();
@@ -95,18 +100,32 @@ class udma_env;
   // L2 buffers
   // ------------------------------------------------------------------------------------------
   // Buffers never overlap or share a word. misalign offsets the start within a word.
-  function logic [20:0] alloc(int unsigned size, int unsigned misalign);
-    logic [20:0] addr;
-    addr        = next_buffer + 21'(misalign);
-    next_buffer = {addr[20:2], 2'b00} + 21'((size + 11) & ~3);
-    if (next_buffer > 21'h1F0000) next_buffer = 21'h001000;
+  // When a buffer would not fit below TopRegion, allocation starts again at FirstBuffer. Nothing
+  // checks that the reused memory is free, so each restart is logged.
+  function l2_addr_t alloc(int unsigned size, int unsigned misalign);
+    l2_addr_t addr;
+    if (32'(next_buffer) + misalign + ((size + 11) & ~3) >= TopRegion) begin
+      alloc_wraps++;
+      tb_info($sformatf("L2 allocator restarts at 0x%0h (restart %0d)", FirstBuffer,
+                        alloc_wraps));
+      next_buffer = FirstBuffer;
+    end
+    addr        = next_buffer + l2_addr_t'(misalign);
+    next_buffer = {addr[L2ByteAddrWidth-1:2], 2'b00} + l2_addr_t'((size + 11) & ~3);
+    if (next_buffer > alloc_high) alloc_high = next_buffer;
     return addr;
   endfunction
 
-  function logic [20:0] store(byte_q_t data, int unsigned misalign);
-    logic [20:0] addr;
-    addr = alloc(data.size(), misalign);
-    foreach (data[i]) l2_vif.mem.data[addr + 21'(i)] = data[i];
+  // A buffer whose last byte is the last byte of L2. Only one may be in use at a time.
+  function l2_addr_t alloc_top(int unsigned size);
+    if (size == 0 || size > L2Bytes - TopRegion) tb_error($sformatf("alloc_top: size %0d", size));
+    return l2_addr_t'(L2Bytes - size);
+  endfunction
+
+  function l2_addr_t store(byte_q_t data, int unsigned misalign, bit at_top = 1'b0);
+    l2_addr_t addr;
+    addr = at_top ? alloc_top(data.size()) : alloc(data.size(), misalign);
+    foreach (data[i]) l2_vif.mem.data[addr + l2_addr_t'(i)] = data[i];
     return addr;
   endfunction
 
@@ -119,9 +138,9 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // Channel control
   // ------------------------------------------------------------------------------------------
-  task start_channel(int unsigned slot, logic [6:0] base, logic [20:0] addr, int unsigned size,
+  task start_channel(int unsigned slot, logic [6:0] base, l2_addr_t addr, int unsigned size,
                      logic [31:0] cfg);
-    write_reg(slot, base, {8'h1C, 3'b0, addr});
+    write_reg(slot, base, L2Base | 32'(addr));
     write_reg(slot, base + 7'h4, size);
     // Writing DATASIZE and EN together is a race in the QSPI (known issue QSPI_EN_RACE), so
     // DATASIZE is written first.
@@ -170,13 +189,25 @@ class udma_env;
     wait_cycles(20);
   endtask
 
-  task uart_tx(int i, byte_q_t data, int unsigned misalign);
-    start_channel(IdUart + i + 1, TxSaddr, store(data, misalign), data.size(), 0);
+  // at_top places the buffer against the top of L2: see alloc_top.
+  task uart_tx(int i, byte_q_t data, int unsigned misalign, bit at_top = 1'b0);
+    start_channel(IdUart + i + 1, TxSaddr, store(data, misalign, at_top), data.size(), 0);
   endtask
 
-  task uart_rx(int i, byte_q_t data, int unsigned misalign);
-    start_channel(IdUart + i + 1, RxSaddr, alloc(data.size(), misalign), data.size(), 0);
+  // A character that the DUT drops with an overflow leaves the transfer short, so another one is
+  // sent in its place. The scoreboard says how many are needed.
+  task uart_rx(int i, byte_q_t data, int unsigned misalign, bit at_top = 1'b0);
+    int unsigned missing;
+    l2_addr_t    addr;
+    addr = at_top ? alloc_top(data.size()) : alloc(data.size(), misalign);
+    start_channel(IdUart + i + 1, RxSaddr, addr, data.size(), 0);
     foreach (data[k]) uart_send(i, data[k], 1'b0, 1'b1);
+    forever begin
+      #(2 * uart_vif[i].bit_time);
+      missing = sb.take_uart_rx_short(i);
+      if (missing == 0) break;
+      repeat (missing) uart_send(i, 8'($urandom), 1'b0, 1'b1);
+    end
   endtask
 
   task uart_send(int i, logic [7:0] data, bit bad_parity, bit to_dma);

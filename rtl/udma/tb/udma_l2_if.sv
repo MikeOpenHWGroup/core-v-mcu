@@ -24,7 +24,6 @@ interface udma_l2_if
   input logic rst_n
 );
   localparam realtime Skew = 1ns;
-  localparam logic [7:0] AddrPrefix = 8'h1C;
 
   // Read-only port
   logic        ro_req;
@@ -68,10 +67,10 @@ interface udma_l2_if
     allow_wo <= #(Skew) ($urandom_range(99) < grant_percent) && !hold_wo;
   end
 
-  function automatic logic [31:0] read_word(logic [20:0] addr);
-    logic [20:0] base;
-    base = {addr[20:2], 2'b00};
-    return {mem.data[base + 21'd3], mem.data[base + 21'd2], mem.data[base + 21'd1], mem.data[base]};
+  function automatic logic [31:0] read_word(l2_addr_t addr);
+    l2_addr_t base;
+    base = {addr[L2ByteAddrWidth-1:2], 2'b00};
+    return {mem.data[base + 3], mem.data[base + 2], mem.data[base + 1], mem.data[base]};
   endfunction
 
   function automatic void protocol_error(string msg);
@@ -83,12 +82,13 @@ interface udma_l2_if
     ro_rvalid <= #(Skew) ro_req & ro_gnt;
     wo_rvalid <= #(Skew) wo_req & wo_gnt;
     if (ro_req && ro_gnt) begin
-      ro_rdata <= #(Skew) read_word(ro_addr[20:0]) ^ {31'b0, fault_rdata};
+      ro_rdata <= #(Skew) read_word(ro_addr[L2ByteAddrWidth-1:0]) ^ {31'b0, fault_rdata};
     end
     if (wo_req && wo_gnt) begin
       for (int i = 0; i < 4; i++) begin
         if (wo_be[i]) begin
-          mem.data[{wo_addr[20:2], 2'(i)}] = wo_wdata[8*i +: 8] ^ {7'b0, fault_wdata};
+          mem.data[{wo_addr[L2ByteAddrWidth-1:2], 2'(i)}] =
+              wo_wdata[8*i +: 8] ^ {7'b0, fault_wdata};
         end
       end
     end
@@ -106,12 +106,16 @@ interface udma_l2_if
       prev_wo_wait <= 1'b0;
     end else begin
       if (ro_req) begin
-        if (ro_addr[31:21] != {AddrPrefix, 3'b0}) protocol_error("read address outside L2");
+        if (ro_addr[31:L2ByteAddrWidth] != L2Base[31:L2ByteAddrWidth]) begin
+          protocol_error("read address outside L2");
+        end
         if (ro_addr[1:0] != 2'b00) protocol_error("unaligned read address");
         if (!ro_wen) protocol_error("read port requests a write");
       end
       if (wo_req) begin
-        if (wo_addr[31:21] != {AddrPrefix, 3'b0}) protocol_error("write address outside L2");
+        if (wo_addr[31:L2ByteAddrWidth] != L2Base[31:L2ByteAddrWidth]) begin
+          protocol_error("write address outside L2");
+        end
         if (wo_addr[1:0] != 2'b00) protocol_error("unaligned write address");
         if (wo_wen) protocol_error("write port requests a read");
       end

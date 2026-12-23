@@ -44,7 +44,7 @@ class udma_coverage;
   covergroup cg_transfer with function sample(channel_e channel, int instance_id,
                                               logic [1:0] align, int unsigned size,
                                               bit continuous, bit queued,
-                                              int unsigned busy_channels);
+                                              int unsigned busy_channels, bit ends_at_top);
     cp_channel: coverpoint channel;
     cp_instance: coverpoint instance_id {bins first = {0}; bins second = {1};}
     cp_align: coverpoint align {bins offset[] = {[0:3]};}
@@ -61,6 +61,9 @@ class udma_coverage;
     cp_parallel: coverpoint busy_channels {
       bins alone = {0}; bins two_to_four = {[1:3]}; bins five_or_more = {[4:$]};
     }
+    // The last byte of the buffer is the last byte of L2. Running past it is not covered: the
+    // manual does not say what the address does there.
+    cp_top_of_l2: coverpoint ends_at_top {bins ends_at_top = {1};}
     x_channel_instance: cross cp_channel, cp_instance;
     x_channel_align: cross cp_channel, cp_align;
   endgroup
@@ -119,6 +122,11 @@ class udma_coverage;
   covergroup cg_uart_error with function sample(logic [1:0] flags);
     cp_parity_error: coverpoint flags[1] {bins clear = {0}; bins set = {1};}
     cp_overflow: coverpoint flags[0] {bins clear = {0}; bins set = {1};}
+  endgroup
+
+  // One sample for each character that the DUT dropped with an RX overflow
+  covergroup cg_uart_overflow with function sample(bit rx_dma_active);
+    cp_path: coverpoint rx_dma_active {bins to_data_register = {0}; bins to_l2 = {1};}
   endgroup
 
   // ------------------------------------------------------------------------------------------
@@ -283,6 +291,7 @@ class udma_coverage;
     cg_uart_setup    = new();
     cg_uart_rx       = new();
     cg_uart_error    = new();
+    cg_uart_overflow = new();
     cg_spi_cmd       = new();
     cg_spi_cfg       = new();
     cg_spi_sot       = new();
@@ -305,10 +314,11 @@ class udma_coverage;
     cg_i2c_reset     = new();
   endfunction
 
-  function void transfer(channel_e channel, int i, logic [20:0] addr, int unsigned size,
+  function void transfer(channel_e channel, int i, l2_addr_t addr, int unsigned size,
                          int unsigned beat, bit continuous, bit queued,
                          int unsigned busy_channels);
-    cg_transfer.sample(channel, i, addr[1:0], size, continuous, queued, busy_channels);
+    cg_transfer.sample(channel, i, addr[1:0], size, continuous, queued, busy_channels,
+                       32'(addr) + size == L2Bytes);
     if (channel inside {ChQspiRx, ChQspiTx}) begin
       cg_datasize.sample(channel == ChQspiRx, beat, addr[1:0], size % beat != 0);
     end

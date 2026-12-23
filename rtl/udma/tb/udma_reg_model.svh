@@ -13,6 +13,8 @@
 // Assisted-by: Anthropic Claude Opus 5.5
 //
 // Description of every implemented CSR. Included by udma_tb_pkg.
+// Reset values and writable bits come from the User Manual, except where a comment says otherwise:
+// there the model holds the RTL's value, and csr_test checks the manual's value as a known issue.
 
 typedef enum {
   RegRw,      // reads back what was written, through rw_mask
@@ -49,16 +51,17 @@ class udma_reg_model;
   endfunction
 
   // SADDR, SIZE and CFG of one channel. cfg_mask covers the plain read/write CFG bits.
+  // The I2C chapter gives SADDR 11:0 and SIZE 15:0: see I2C_WIDTH_DOC.
   function void add_channel(string prefix, int unsigned slot, logic [6:0] base,
                             logic [31:0] cfg_reset, logic [31:0] cfg_mask);
-    add({prefix, "_SADDR"}, slot, base, RegAddr, 0, 32'h001F_FFFF);
+    add({prefix, "_SADDR"}, slot, base, RegAddr, 0, L2AddrMask);
     add({prefix, "_SIZE"}, slot, base + 7'h4, RegSize, 0, 32'h000F_FFFF);
     add({prefix, "_CFG"}, slot, base + 7'h8, RegRw, cfg_reset, cfg_mask);
   endfunction
 
   function new();
     string n;
-    // REG_CFG_EVT resets to 0 in the RTL. csr_test also checks the User Manual's value.
+    // RTL value: one bit per peripheral. The manual gives REG_CG and REG_RST as 31:0.
     add("CTRL.REG_CG", 0, CtrlCg, RegRw, 0, 32'h1FF);
     add("CTRL.REG_CFG_EVT", 0, CtrlCfgEvt, RegRw, 0, 32'hFFFF_FFFF);
     add("CTRL.REG_RST", 0, CtrlRst, RegAction, 0, 32'h1FF);
@@ -80,7 +83,7 @@ class udma_reg_model;
       n = $sformatf("QSPI%0d.", i);
       add_channel({n, "RX"}, IdQspi + i + 1, RxSaddr, 32'h4, 32'h7);
       add_channel({n, "TX"}, IdQspi + i + 1, TxSaddr, 32'h4, 32'h7);
-      add({n, "CMD_SADDR"}, IdQspi + i + 1, CmdSaddr, RegAddr, 0, 32'h001F_FFFF);
+      add({n, "CMD_SADDR"}, IdQspi + i + 1, CmdSaddr, RegAddr, 0, L2AddrMask);
       add({n, "CMD_SIZE"}, IdQspi + i + 1, CmdSize, RegSize, 0, 32'h000F_FFFF);
       add({n, "CMD_CFG"}, IdQspi + i + 1, CmdCfg, RegRw, 32'h4, 32'h1);
       add({n, "STATUS"}, IdQspi + i + 1, QspiStatus, RegRo, 0, 0);
@@ -108,8 +111,9 @@ class udma_reg_model;
     add("SDIO.CLK_DIV", IdSdio + 1, 7'h40, RegRw, 0, 32'hFF);
     add("SDIO.STATUS", IdSdio + 1, 7'h44, RegRo, 0, 0);
 
-    // CFG_GLOB.EN (bit 31) is checked separately.
+    // RTL value: RX_CFG.DATASIZE resets to 0; manual says 2: see CAM_DATASIZE_RESET.
     add_channel("CAM.RX", IdCam + 1, RxSaddr, 0, 32'h7);
+    // RTL value: CFG_GLOB.EN (bit 31) always reads 0; manual says RW: see CAM_EN_READBACK.
     add("CAM.CFG_GLOB", IdCam + 1, 7'h20, RegRw, 0, 32'h7FFF_FFFF);
     add("CAM.CFG_LL", IdCam + 1, 7'h24, RegRw, 0, 32'hFFFF_FFFF);
     add("CAM.CFG_UR", IdCam + 1, 7'h28, RegRw, 0, 32'hFFFF_FFFF);
@@ -117,15 +121,17 @@ class udma_reg_model;
     add("CAM.CFG_FILTER", IdCam + 1, 7'h30, RegRw, 0, 32'hFFFF_FFFF);
     add("CAM.VSYNC_POLARITY", IdCam + 1, 7'h34, RegRw, 0, 32'h1);
 
+    // The filter is not in the manual. These values come from FILTER_reference.xlsx.
+    // The RX_CH registers read back wrongly in the RTL: see FILTER_RX_READBACK.
     for (int unsigned i = 0; i < 2; i++) begin
       n = $sformatf("FILTER.TX_CH%0d_", i);
-      add({n, "ADD"}, IdFilter + 1, 7'(i * 'h14), RegCommit, 0, 32'h001F_FFFF);
+      add({n, "ADD"}, IdFilter + 1, 7'(i * 'h14), RegCommit, 0, L2AddrMask);
       add({n, "CFG"}, IdFilter + 1, 7'(i * 'h14 + 'h04), RegCommit, 0, 32'h0000_0303);
       add({n, "LEN0"}, IdFilter + 1, 7'(i * 'h14 + 'h08), RegCommit, 0, 32'h000F_FFFF);
       add({n, "LEN1"}, IdFilter + 1, 7'(i * 'h14 + 'h0C), RegCommit, 0, 32'h000F_FFFF);
       add({n, "LEN2"}, IdFilter + 1, 7'(i * 'h14 + 'h10), RegCommit, 0, 32'h000F_FFFF);
     end
-    add("FILTER.RX_CH_ADD", IdFilter + 1, 7'h28, RegCommit, 0, 32'h001F_FFFF);
+    add("FILTER.RX_CH_ADD", IdFilter + 1, 7'h28, RegCommit, 0, L2AddrMask);
     add("FILTER.RX_CH_CFG", IdFilter + 1, 7'h2C, RegCommit, 0, 32'h0000_0303);
     add("FILTER.RX_CH_LEN0", IdFilter + 1, 7'h30, RegCommit, 0, 32'h0000_FFFF);
     add("FILTER.RX_CH_LEN1", IdFilter + 1, 7'h34, RegCommit, 0, 32'h0000_FFFF);

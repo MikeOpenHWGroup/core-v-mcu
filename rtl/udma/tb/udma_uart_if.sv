@@ -31,6 +31,10 @@ interface udma_uart_if;
 
   bit          fault_rx = 1'b0;   // fault injection: corrupt characters sent to the DUT
 
+  // Characters that the DUT dropped because its RX FIFO was full. udma_tb_top counts them from the
+  // DUT's overflow flag.
+  int unsigned overflows = 0;
+
   function automatic void frame_error(string msg);
     frame_errors++;
     $display("[%0t] ERROR UART: %s", $realtime, msg);

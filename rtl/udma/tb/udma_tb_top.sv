@@ -26,6 +26,8 @@ module udma_tb_top #(
   parameter bit Coverage = 1'b0  // the build records code coverage (make coverage)
 );
   import udma_types_pkg::SpiDeviceCs;
+  import udma_types_pkg::L2AddrWidth;
+  import udma_types_pkg::L2Bytes;
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
 
@@ -67,7 +69,9 @@ module udma_tb_top #(
   logic [`N_PERIO-1:0] perio_out;
   logic [`N_PERIO-1:0] perio_oe;
 
-  udma_subsystem i_dut (
+  udma_subsystem #(
+    .L2_ADDR_WIDTH(L2AddrWidth)
+  ) i_dut (
     .L2_ro_wen_o          (l2_if.ro_wen),
     .L2_ro_req_o          (l2_if.ro_req),
     .L2_ro_gnt_i          (l2_if.ro_gnt),
@@ -131,6 +135,16 @@ module udma_tb_top #(
     assign perio_in[Tx] = 1'b0;
     always_comb vif.fault_rx = fault_uart_rx;
     initial env.uart_vif[i] = vif;
+
+    // The receiver's overflow flag, from inside the DUT: no output tells the testbench which
+    // characters were lost when the error interrupt is off.
+    logic overflow;
+    logic prev_overflow = 1'b0;
+    assign overflow = i_dut.i_uart_gen[i].i_uart.u_uart_rx.err_overflow_o;
+    always @(posedge periph_clk) begin : count_overflows
+      if (reset_done && overflow && !prev_overflow) vif.overflows++;
+      prev_overflow <= overflow;
+    end
   end
 
   // Each QSPI port has a flash, on the chip select with the port's own number, and an SPI device.
@@ -262,7 +276,7 @@ module udma_tb_top #(
     env.event_vif        = event_if;
     env.sb.periph_period = periph_period;
     if ($test$plusargs("TRACE")) env.sb.trace = 1'b1;
-    for (int a = 0; a < (1 << 21); a++) l2_if.mem.data[a] = 8'($urandom);
+    for (int a = 0; a < L2Bytes; a++) l2_if.mem.data[a] = 8'($urandom);
 
     test = create_test(test_name);
     if (test == null) begin
@@ -278,6 +292,8 @@ module udma_tb_top #(
       set_fault(fault_name);
       test.run();
       env.sb.final_checks();
+      tb_info($sformatf("L2 allocator restarts: %0d, highest address 0x%05h of 0x%05h",
+                        env.alloc_wraps, env.alloc_high, env.TopRegion));
     end
     report(test_name);
     $finish;

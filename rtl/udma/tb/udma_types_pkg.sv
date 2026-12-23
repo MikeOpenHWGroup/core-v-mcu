@@ -33,10 +33,20 @@ package udma_types_pkg;
     return 8'(n * 29 + 195);
   endfunction
 
+  // udma_subsystem's L2_ADDR_WIDTH (word address bits), as soc_domain sets it in the SoC.
+  // Byte addresses, and so the channels' SADDR registers, have two more bits.
+  localparam int unsigned L2AddrWidth = 17;
+  localparam int unsigned L2ByteAddrWidth = L2AddrWidth + 2;
+  localparam int unsigned L2Bytes = 1 << L2ByteAddrWidth;
+  localparam logic [31:0] L2AddrMask = 32'(L2Bytes - 1);
+  // L2 in the SoC memory map. The DUT keeps only the low L2ByteAddrWidth bits of an address.
+  localparam logic [31:0] L2Base = 32'h1C00_0000;
+  typedef logic [L2ByteAddrWidth-1:0] l2_addr_t;
+
   // L2 storage. It is a class because Verilator compares every variable of a virtual interface on
   // every time step, which is far too slow for an array of this size.
   class udma_l2_mem;
-    logic [7:0] data [1 << 21];
+    logic [7:0] data [L2Bytes];
   endclass
 
 endpackage

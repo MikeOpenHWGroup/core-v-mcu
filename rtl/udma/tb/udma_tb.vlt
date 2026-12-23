@@ -45,7 +45,7 @@ lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'efpga_setup_o'*"
 lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'perio_out_o'[46:36,29:26,3,1]*"
 lint_off -rule UNDRIVEN -file "*/udma_subsystem.sv" -match "*'perio_oe_o'[46:36,30:26,17:13,8:0]*"
 // Only the 9 linear channels use this array. The 3 external channels use r_in_addr.
-lint_off -rule UNDRIVEN -file "*/udma_tx_channels.sv" -match "*'s_curr_addr'[251:189]*"
+lint_off -rule UNDRIVEN -file "*/udma_tx_channels.sv" -match "*'s_curr_addr'[227:171]*"
 // Left unconnected in udma_filter.sv. The output size comes from a register.
 lint_off -rule UNDRIVEN -file "*/udma_filter_bincu.sv" -match "*'output_datasize_o'*"
 // The stream unit is unfinished. udma_subsystem.sv ties every channel's stream setting to 0, so it

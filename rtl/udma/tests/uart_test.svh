@@ -28,7 +28,18 @@ class uart_test extends udma_test_base;
       run_port(0);
       run_port(1);
     join
+    top_of_l2($urandom_range(1));
     env.wait_idle(20000);
+  endtask
+
+  // A TX buffer and then an RX buffer whose last byte is the last byte of L2. The lengths give
+  // every start alignment.
+  task top_of_l2(int i);
+    env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0);
+    env.uart_tx(i, udma_env::random_bytes($urandom_range(40, 1)), 0, 1'b1);
+    drain(i);
+    env.uart_rx(i, udma_env::random_bytes($urandom_range(40, 1)), 0, 1'b1);
+    drain(i);
   endtask
 
   task run_port(int i);
@@ -117,15 +128,16 @@ class uart_test extends udma_test_base;
   task overflow(int i);
     logic [31:0] got;
     byte_q_t     sent;
+    int unsigned lost_before;
     for (int err_irq = 0; err_irq < 2; err_irq++) begin
       env.write_reg(IdUart + i + 1, UartIrqEn, err_irq != 0 ? ErrIrqEn : 32'h0);
       env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
-      sent = udma_env::random_bytes($urandom_range(4, 2));
-      foreach (sent[k]) begin
-        if (k > 0) env.sb.expect_uart_overflow(i);
-        env.uart_send(i, sent[k], 1'b0, 1'b0);
-      end
+      sent        = udma_env::random_bytes($urandom_range(4, 2));
+      lost_before = env.uart_vif[i].overflows;
+      foreach (sent[k]) env.uart_send(i, sent[k], 1'b0, 1'b0);
       env.wait_cycles(100);
+      check_eq($sformatf("UART%0d characters lost", i), env.uart_vif[i].overflows - lost_before,
+               sent.size() - 1);
       env.read_reg(IdUart + i + 1, UartError, got);
       check_eq($sformatf("UART%0d ERROR after an overflow", i), got, 32'h1);
       env.read_reg(IdUart + i + 1, UartError, got);

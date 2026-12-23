@@ -119,7 +119,8 @@ class random_grant_cfg;
   rand int unsigned cycles;
 
   constraint c_percent { percent dist {[2:5] :/ 1, [6:30] :/ 2, [31:99] :/ 4, 100 := 2}; }
-  // A slow L2 for long could overflow the UART receiver, which loses data by design.
+  // A slow L2 for long can overflow a UART receiver, which loses a character by design. The
+  // scoreboard expects such losses; this keeps them rare.
   constraint c_cycles {
     cycles dist {[100:1000] :/ 1, [1001:10000] :/ 3};
     (percent < 6) -> cycles <= 1000;

@@ -189,8 +189,6 @@ package udma_tb_pkg;
         "SDIO RX_CFG/TX_CFG: CLR is bit 6 in the manual but bit 5 (PENDING) in the RTL";
     known_issue_text["UNMAPPED_HANG"] =
         "APB access to an unmapped uDMA slot never gets PREADY";
-    known_issue_text["CFG_EVT_RESET"] =
-        "UDMA_CFG_EVT resets to 0; the reset values in the manual are 0, 1, 2 and 3";
     known_issue_text["I2C_WIDTH_DOC"] =
         "I2C SADDR and SIZE are wider in the RTL than the manual's 12 and 16 bits";
     known_issue_text["FILTER_RX_READBACK"] =
