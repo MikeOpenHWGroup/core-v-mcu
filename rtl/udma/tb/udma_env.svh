@@ -20,6 +20,13 @@ typedef enum {
   QspiPacked  // four bytes per L2 access: the length must be a multiple of 4
 } qspi_layout_e;
 
+// The idle time before a character that the UART link partner sends, in sixteenths of a bit. Most
+// characters follow the one before with no gap. The longest gap is ten bits.
+class uart_gap;
+  rand int unsigned sixteenths;
+  constraint c_gap {sixteenths dist {0 := 70, [1:15] :/ 15, [16:160] :/ 15};}
+endclass
+
 class udma_env;
   // The top level sets every interface handle here; connect_scoreboard passes them on.
   virtual udma_tb_apb_if apb_vif;
@@ -172,12 +179,18 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // UART
   // ------------------------------------------------------------------------------------------
-  // The DUT samples the format when TX or RX goes from disabled to enabled.
-  task uart_setup(int i, int unsigned div, int unsigned data_bits, bit parity, bit two_stop,
+  // The lowest baud rate: DIV is at its maximum, 65535.
+  function real uart_min_baud();
+    return (1s / sb.periph_period) / 65536.0;
+  endfunction
+
+  // The DUT samples the format when TX or RX goes from disabled to enabled. EN_TX and EN_RX pass
+  // through synchronizers on the peripheral clock, so each change needs a few of its cycles.
+  task uart_setup(int i, real baud, int unsigned data_bits, bit parity, bit two_stop,
                   logic [31:0] extra, bit en_tx = 1'b1, bit en_rx = 1'b1);
     uart_setup_t setup;
     setup           = '0;
-    setup.div       = 16'(div);
+    setup.div       = 16'(sb.uart_div(baud));
     setup.en_rx     = en_rx;
     setup.en_tx     = en_tx;
     setup.stop_bits = two_stop;
@@ -185,8 +198,10 @@ class udma_env;
     setup.parity_en = parity;
     write_reg(IdUart + i + 1, UartSetup, 32'h0);
     wait_cycles(20);
+    #(10 * sb.periph_period);
     write_reg(IdUart + i + 1, UartSetup, setup | extra);
     wait_cycles(20);
+    #(10 * sb.periph_period);
   endtask
 
   // at_top places the buffer against the top of L2: see alloc_top.
@@ -196,12 +211,22 @@ class udma_env;
 
   // A character that the DUT drops with an overflow leaves the transfer short, so another one is
   // sent in its place. The scoreboard says how many are needed.
-  task uart_rx(int i, byte_q_t data, int unsigned misalign, bit at_top = 1'b0);
+  task uart_rx(int i, byte_q_t data, int unsigned misalign, bit at_top = 1'b0,
+               bit random_gaps = 1'b0);
     int unsigned missing;
     l2_addr_t    addr;
+    uart_gap     gap;
+    gap  = new();
     addr = at_top ? alloc_top(data.size()) : alloc(data.size(), misalign);
     start_channel(IdUart + i + 1, RxSaddr, addr, data.size(), 0);
-    foreach (data[k]) uart_send(i, data[k], 1'b0, 1'b1);
+    foreach (data[k]) begin
+      if (random_gaps) begin
+        if (gap.randomize() == 0) tb_error("UART gap: randomize() failed; is z3 installed?");
+        sb.cov.cg_uart_gap.sample(gap.sixteenths);
+        if (gap.sixteenths != 0) #(gap.sixteenths * uart_vif[i].bit_time / 16);
+      end
+      uart_send(i, data[k], 1'b0, 1'b1);
+    end
     forever begin
       #(2 * uart_vif[i].bit_time);
       missing = sb.take_uart_rx_short(i);

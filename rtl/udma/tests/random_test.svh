@@ -22,7 +22,7 @@
 
 // One UART transfer in both directions at once
 class random_uart_cfg;
-  rand int unsigned div;  // UART_SETUP.DIV: a bit lasts DIV + 1 peripheral clock cycles
+  rand int unsigned baud;
   rand int unsigned bits;
   rand bit          parity;
   rand bit          two_stop;
@@ -33,17 +33,16 @@ class random_uart_cfg;
     bits inside {[5:8]};
     misalign inside {[0:3]};
   }
-  // 255 and 256 are either side of the boundary of an 8-bit divider.
-  constraint c_div {
-    div dist {8 := 2, [9:63] :/ 4, [64:254] :/ 2, [255:256] :/ 2, [257:600] :/ 1};
+  constraint c_baud {
+    baud dist {115200 := 4, 57600 := 2, 38400 := 2, 19200 := 1};
   }
   constraint c_length {
     length dist {1 := 2, [2:7] :/ 2, [8:63] :/ 4, [64:200] :/ 1};
-    (div > 63) -> length <= 16;
+    (baud < 115200) -> length <= 16;
   }
 
   function string convert2string();
-    return $sformatf("div %0d, %0d bits, parity %0d, %0d stop, %0d bytes, misalign %0d", div,
+    return $sformatf("%0d baud, %0d bits, parity %0d, %0d stop, %0d bytes, misalign %0d", baud,
                      bits, parity, two_stop ? 2 : 1, length, misalign);
   endfunction
 endclass
@@ -174,7 +173,7 @@ class random_test extends udma_test_base;
     random_uart_cfg c = new();
     while ($realtime < Budget && randomized(c.randomize(), $sformatf("UART%0d", i))) begin
       tb_info($sformatf("UART%0d: %s", i, c.convert2string()));
-      uart.full_duplex(i, c.div, c.bits, c.parity, c.two_stop, c.length, c.misalign);
+      uart.full_duplex(i, c.baud, c.bits, c.parity, c.two_stop, c.length, c.misalign);
     end
     ports_running--;
   endtask

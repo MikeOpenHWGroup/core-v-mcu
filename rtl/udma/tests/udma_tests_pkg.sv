@@ -25,6 +25,7 @@ package udma_tests_pkg;
 
   `include "csr_test.svh"
   `include "uart_test.svh"
+  `include "uart_baud_test.svh"
   `include "qspi_test.svh"
   `include "i2c_test.svh"
   `include "concurrent_test.svh"
@@ -33,6 +34,7 @@ package udma_tests_pkg;
   function automatic udma_test_base create_test(string name);
     csr_test        csr;
     uart_test       uart;
+    uart_baud_test  uart_baud;
     qspi_test       qspi;
     i2c_test        i2c;
     concurrent_test concurrent;
@@ -45,6 +47,10 @@ package udma_tests_pkg;
       "uart_test": begin
         uart = new();
         return uart;
+      end
+      "uart_baud_test": begin
+        uart_baud = new();
+        return uart_baud;
       end
       "qspi_test": begin
         qspi = new();

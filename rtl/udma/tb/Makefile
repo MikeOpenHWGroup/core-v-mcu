@@ -24,6 +24,8 @@ TEST      ?= csr_test
 SEED      ?= 1
 FAULT     ?= none
 WAVES     ?= 0
+BAUD      ?= 115200
+FORMAT    ?= 8N1
 # Verilator compile threads: half the CPUs, and at least 1.
 JOBS      ?= $(shell n=$$(nproc); echo $$(( n > 1 ? n / 2 : 1 )))
 
@@ -38,6 +40,19 @@ CI_RUNS := $(foreach t,$(TESTS),$(foreach s,$(CI_SEEDS),$(t).$(s))) \
 # The same runs, seed by seed, so that a mutant meets every test early.
 MUTANT_RUNS := $(foreach s,$(CI_SEEDS),$(foreach t,$(TESTS),$(t).$(s))) \
                $(foreach s,$(RANDOM_SEEDS),random_test.$(s))
+
+# The runs that only the regression adds: uart_baud_test.<baud>_<format> for every combination of
+# baud rate, parity (N or E) and stop bits. The slowest come first, so that -j finishes sooner.
+BAUDS     := 300 2400 9600 19200 38400 57600 115200
+FORMATS   := 8N1 8N2 8E1 8E2
+BAUD_RUNS := $(foreach b,$(BAUDS),$(foreach f,$(FORMATS),uart_baud_test.$(b)_$(f)))
+
+# $(call seed_of,<suffix>) is the seed of a run, and $(call baud_args,<baud>_<format>) gives the
+# plusargs of uart_baud_test. A plain seed gives no plusargs.
+seed_of   = $(if $(findstring _,$(1)),1,$(1))
+baud_args = $(if $(findstring _,$(1)),+BAUD=$(firstword $(subst _, ,$(1))) \
+              +PARITY=$(if $(findstring E,$(1)),1,0) \
+              +STOP_BITS=$(if $(filter %2,$(1)),2,1))
 
 # randomize() runs a constraint solver: the program named first in VERILATOR_SOLVER, or z3.
 SOLVER := $(firstword $(or $(VERILATOR_SOLVER),z3))
@@ -85,7 +100,8 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
                      -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
 # Every run needs a fresh result, so the per-run rules depend on this empty target.
-.PHONY: help build test ci faults mutants refresh-mutants coverage clean check-solver FORCE
+.PHONY: help build test ci regression faults mutants refresh-mutants coverage clean check-solver \
+        FORCE
 FORCE:
 
 check-solver:
@@ -98,6 +114,7 @@ CI_RESULTS    := $(foreach r,$(CI_RUNS),$(BUILD)/$(r).result)
 FAULT_RESULTS := $(foreach f,$(FAULTS),$(BUILD)/fault.$(subst :,.,$(f)).result)
 MUTANT_RESULTS := $(foreach m,$(MUTANTS),$(BUILD)/mutants/$(m).result)
 COV_RESULTS   := $(foreach r,$(CI_RUNS),$(COV)/$(r).result)
+REG_RESULTS   := $(foreach r,$(BAUD_RUNS) $(CI_RUNS),$(COV)/$(r).result)
 
 # Results on the unmodified RTL. Faults always use seed 1, so it is needed whatever CI_SEEDS is.
 BASE_RESULTS := $(sort $(CI_RESULTS) $(foreach t,$(TESTS),$(BUILD)/$(t).1.result))
@@ -117,13 +134,15 @@ help:
 	@echo "make test TEST=<name> [SEED=<n>]  run one test; WAVES=1 writes build/<name>.<n>.fst"
 	@echo "make ci                           run every test with seeds $(CI_SEEDS), and"
 	@echo "                                  random_test with seeds $(RANDOM_SEEDS)"
+	@echo "make regression                   run the ci tests, and the UART with every combination"
+	@echo "                                  of baud rate, parity and stop bits, with coverage"
 	@echo "make faults                       check that injected faults are caught"
 	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
 	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
 	@echo "make coverage                     report how much of the RTL and its features ci uses"
 	@echo "make clean                        remove the build directory"
-	@echo "Add -j<n> to ci, faults, mutants or coverage to run <n> jobs at once."
-	@echo "Tests: $(TESTS) random_test"
+	@echo "Add -j<n> to ci, regression, faults, mutants or coverage to run <n> jobs at once."
+	@echo "Tests: $(TESTS) random_test uart_baud_test"
 
 build: $(SIM)
 
@@ -140,7 +159,7 @@ $(SIM) $(COV_SIM): $(SRCS) $(TB_DIR)/Makefile
 # $(filter 1,$(WAVES)) is empty unless WAVES=1, so $(if ...) adds +WAVES only then.
 test: $(SIM) | check-solver
 	@$(call run_sim,$(TEST),$(SEED),$(FAULT),$(BUILD)/$(TEST).$(SEED).log,\
-	  $(if $(filter 1,$(WAVES)),+WAVES=$(BUILD)/$(TEST).$(SEED).fst)); \
+	  $(call baud_args,$(BAUD)_$(FORMAT)) $(if $(filter 1,$(WAVES)),+WAVES=$(BUILD)/$(TEST).$(SEED).fst)); \
 	cat $(BUILD)/$(TEST).$(SEED).log; \
 	exit $$status
 
@@ -259,16 +278,28 @@ mutants: $(MUTANT_RESULTS)
 	[ $$missed -eq 0 ]
 
 # The data file is emptied first, so that a run that crashes cannot leave old data behind.
-$(COV_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE | check-solver
+# The suffix of a run is its seed, or <baud>_<format> for uart_baud_test.
+$(REG_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE | check-solver
 	@: > $(COV)/$*.dat; \
-	$(call run_sim,$(basename $*),$(subst .,,$(suffix $*)),none,$(COV)/$*.log,\
-	  +verilator+coverage+file+$(COV)/$*.dat,$(COV_SIM)); \
-	if [ $$status -eq 0 ]; then echo PASS; else echo "FAIL  $*  see $(COV)/$*.log"; fi > $@
+	$(call run_sim,$(basename $*),$(call seed_of,$(subst .,,$(suffix $*))),none,$(COV)/$*.log,\
+	  +verilator+coverage+file+$(COV)/$*.dat $(call baud_args,$(subst .,,$(suffix $*))),\
+	  $(COV_SIM)); \
+	if [ $$status -eq 0 ]; then echo "PASS  $*"; else echo "FAIL  $*  see $(COV)/$*.log"; fi > $@
 
 # A failed run still counts, but is listed. ci decides whether the tests pass.
 coverage: $(COV_RESULTS)
 	@python3 $(TB_DIR)/coverage_report.py $(REPO_ROOT) $(COV) $(COV_RESULTS:.result=.dat)
 	@grep -h '^FAIL' $(COV_RESULTS) || true
+
+# One set of simulations gives both the results and the coverage, so this uses the coverage build.
+regression: $(REG_RESULTS)
+	@cat $(REG_RESULTS)
+	@echo
+	@python3 $(TB_DIR)/error_summary.py $$(sed -n 's/^FAIL .* see //p' $(REG_RESULTS))
+	@python3 $(TB_DIR)/coverage_report.py $(REPO_ROOT) $(COV) $(REG_RESULTS:.result=.dat)
+	@failed=$$(cat $(REG_RESULTS) | grep -c '^FAIL'); \
+	echo "Regression: $$failed failed of $(words $(REG_RESULTS)) runs"; \
+	[ $$failed -eq 0 ]
 
 clean:
 	rm -rf $(TB_DIR)/build

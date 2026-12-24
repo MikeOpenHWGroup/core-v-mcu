@@ -161,6 +161,26 @@ def report_functional(cov):
     print()
 
 
+def report_uart(cov):
+    """Show which combinations of baud rate, parity and stop bits were run."""
+    bins = {name: count for (_, point, name), count in cov.bins.items()
+            if point == "x_combination"}
+    if not bins:
+        return
+    rows = collections.defaultdict(dict)
+    for name, count in bins.items():
+        baud, parity, stop = name.split(", ")
+        rows[int(baud.removeprefix("baud_"))][parity, stop] = count
+    columns = [(p, s) for p in ("off", "on") for s in ("one", "two")]
+    print("UART combinations run (number of times the UART was set up with each)")
+    print(f"  {'parity':>8}" + "".join(f"{p:>8}" for p, _ in columns))
+    print(f"{'stop bits':>10}" + "".join(f"{s:>8}" for _, s in columns))
+    for baud, counts in sorted(rows.items()):
+        print(f"  {baud:8}" + "".join(f"{counts[c] or '-':>8}" for c in columns))
+    print(f"  {sum(1 for c in bins.values() if c)} of {len(bins)} combinations")
+    print()
+
+
 def report_runs(root, paths):
     """Show what each further seed of a test reaches that the seeds before it did not."""
     tests = collections.defaultdict(list)
@@ -224,6 +244,7 @@ def main():
     cov.drop_generate_loops(root)
     report_code(cov)
     report_functional(cov)
+    report_uart(cov)
     report_runs(root, [p for p in paths if os.path.exists(p) and os.path.getsize(p)])
     write_details(cov, root, out)
     print(f"Details: {out}/unreached.txt and {out}/functional.txt")

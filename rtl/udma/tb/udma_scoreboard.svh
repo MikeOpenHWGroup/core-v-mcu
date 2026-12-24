@@ -466,6 +466,9 @@ class udma_scoreboard;
       i = int'(id - IdUart);
       if (offset == UartSetup && !data[5]) set_uart_format(i, data);
       if (offset == UartSetup && (data[5] || data[9:8] != 0)) cov.cg_uart_setup.sample(data);
+      if (offset == UartSetup && !data[5] && data[9:8] != 0) begin
+        cov.cg_uart_baud.sample(uart_baud(32'(data[31:16])), data[0], data[3]);
+      end
       if (offset == RxCfg && data[4]) start_channel(uart_rx[i], ChUartRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) begin
         start_channel(uart_tx[i], ChUartTx, i, slot, TxSaddr);
@@ -534,8 +537,23 @@ class udma_scoreboard;
     return q;
   endfunction
 
+  // UART_SETUP.DIV for a baud rate, by the formula in the User Manual
+  function int unsigned uart_div(real baud);
+    return unsigned'(int'((1s / periph_period) / baud)) - 1;  // int' rounds to nearest
+  endfunction
+
+  // The baud rate in UartBauds that DIV was calculated for, or 0 if there is none
+  function int unsigned uart_baud(int unsigned div);
+    foreach (UartBauds[k]) if (uart_div(UartBauds[k]) == div) return UartBauds[k];
+    return 0;
+  endfunction
+
+  // The link partner runs at the exact baud rate, as a real one would. The DUT is slightly off,
+  // because DIV is an integer.
   function void set_uart_format(int i, uart_setup_t setup);
-    uart_vif[i].bit_time   = periph_period * (setup.div + 1);
+    int unsigned baud;
+    baud = uart_baud(32'(setup.div));
+    uart_vif[i].bit_time   = (baud != 0) ? 1s / baud : periph_period * (setup.div + 1);
     uart_vif[i].parity_en  = setup.parity_en;
     uart_vif[i].data_bits  = 5 + 32'(setup.bits);
     uart_vif[i].two_stop   = setup.stop_bits;

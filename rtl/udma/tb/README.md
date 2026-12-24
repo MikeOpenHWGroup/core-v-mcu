@@ -36,6 +36,7 @@ Run these in `rtl/udma/tb`:
 | --- | --- |
 | `make ci` | Builds, then runs every test with three fixed seeds, and `random_test` with eight. Fails if any run fails, or if a mutant patch is out of date. |
 | `make test TEST=<name> SEED=<n>` | Builds, then runs one test and prints its log. |
+| `make regression` | Runs the `make ci` tests, and `uart_baud_test` with all 28 combinations of baud rate, parity and stop bits. Reports coverage as well. Fails if any run fails. |
 | `make faults` | Builds, then injects faults and checks that each one is caught. |
 | `make mutants` | Puts known bugs into copies of the RTL, one at a time, and checks that a test fails. |
 | `make refresh-mutants` | Updates the mutant patches whose RTL lines have moved. |
@@ -50,6 +51,7 @@ These variables can be set on the command line:
 | --- | --- | --- |
 | `TEST` | `csr_test` | The test that `make test` runs |
 | `SEED` | `1` | The seed that `make test` uses |
+| `BAUD`, `FORMAT` | `115200`, `8N1` | The combination that `make test TEST=uart_baud_test` runs. `FORMAT` is `8N1`, `8N2`, `8E1` or `8E2`: 8 data bits, no or even parity, and 1 or 2 stop bits |
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
 | `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
@@ -71,7 +73,8 @@ Everything goes in `build/`:
   Errors that differ only in numbers, such as addresses, data and counts, count as one.
   The first error of each run is marked with `*` and listed first,
   so a new problem stands out among known bugs.
-- `make coverage` writes everything to `coverage/`, including its own simulator.
+- `make coverage` and `make regression` write everything to `coverage/`,
+  including their own simulator.
 - `WAVES=1` writes `<test>.<seed>.fst`.
   Only FST is supported; it can be viewed with GTKWave or Surfer.
 
@@ -81,7 +84,7 @@ If the test already fails without the fault, the result is `INVALID`.
 
 ### Running in parallel
 
-Each run of `make ci`, `make faults` and `make coverage`, and each mutant,
+Each run of `make ci`, `make regression`, `make faults` and `make coverage`, and each mutant,
 is a separate Make target,
 so `make -j<n> ci` runs up to `<n>` simulations at once.
 Make runs one at a time unless you add `-j`.
@@ -95,7 +98,8 @@ The tests are in `rtl/udma/tests`:
 | Test | What it covers |
 | --- | --- |
 | `csr_test` | Every register of all ten blocks, clock gating, peripheral reset and unmapped slots |
-| `uart_test` | TX and RX, all data widths, parity, stop bits, polled receive and parity errors |
+| `uart_test` | TX and RX with every combination of data width, parity and stop bits, polled receive and parity errors, at 115200 baud |
+| `uart_baud_test` | One combination of baud rate, parity and stop bits; see below |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
@@ -104,9 +108,32 @@ The tests are in `rtl/udma/tests`:
 The seed sets the data, the clock periods, the L2 grant delays
 and the power-up value of every flop.
 
+### UART baud rates
+
+The UART tests choose a baud rate, and calculate `DIV` from the peripheral clock
+with the formula in the User Manual.
+No test goes above 115200 baud, the highest rate that the manual supports.
+The link partner runs at the exact baud rate, so the DUT differs from it by up to about 1%,
+because `DIV` is an integer.
+
+`uart_test` and `uart_baud_test` run the system clock at 50 MHz and the peripheral clock at 5 MHz,
+each within 0.5%.
+The other tests run faster clocks, which the UART shares with the QSPI and the I2C.
+
+`uart_baud_test` runs only in `make regression`, once for each combination of
+300, 2400, 9600, 19200, 38400, 57600 or 115200 baud, parity off or on, and 1 or 2 stop bits.
+Each run sends 256 characters in both directions at once, on both UARTs,
+but only 64 at 2400 baud and 16 at 300 baud.
+Over the 28 runs, the DUT receives 10,880 characters and sends as many.
+The gap before each character that the DUT receives is random:
+about 70% follow the previous one with no gap, and the rest wait for up to ten bits.
+Most of the time goes to 300 baud, so use `-j`.
+
+### Random transfers
+
 `random_test` picks the settings of each transfer with `randomize()`,
 from the constraints in `random_test.svh`:
-dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
+baud rates, dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
 which flash operation, and how often and for how long L2 grants requests.
 The constraints favor the edges of each range,
 such as one-byte transfers and dividers either side of an 8-bit boundary,
@@ -238,6 +265,8 @@ It is measured by the covergroups in `udma_coverage.svh`,
 which the scoreboard samples when it predicts the effect of a register write or a command.
 A feature that is not used is listed, even if the scoreboard cannot predict it yet.
 `build/coverage/functional.txt` lists every bin with its number of hits.
+A separate table shows which of the 28 UART combinations were run:
+`make regression` runs them all, and `make coverage` shows those that `make ci` runs.
 
 Things to know when reading the report:
 

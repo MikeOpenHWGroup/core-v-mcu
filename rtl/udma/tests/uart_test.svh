@@ -13,8 +13,9 @@
 // Assisted-by: Anthropic Claude Opus 5.5
 //
 // UART TX and RX through L2 and through the DATA register, receive overflow, RX_CLEAN_FIFO, one
-// direction at a time, parity errors and the extremes of the divider, on both instances. Included
-// by udma_tests_pkg.
+// direction at a time, parity errors and the largest divider, on both instances. Everything else
+// runs at the highest baud rate that the User Manual supports; uart_baud_test covers the others.
+// Included by udma_tests_pkg.
 
 class uart_test extends udma_test_base;
   localparam logic [31:0] RxIrqEn     = 32'h1;   // IRQ_EN.RX_IRQ_EN
@@ -35,7 +36,7 @@ class uart_test extends udma_test_base;
   // A TX buffer and then an RX buffer whose last byte is the last byte of L2. The lengths give
   // every start alignment.
   task top_of_l2(int i);
-    env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, 0);
     env.uart_tx(i, udma_env::random_bytes($urandom_range(40, 1)), 0, 1'b1);
     drain(i);
     env.uart_rx(i, udma_env::random_bytes($urandom_range(40, 1)), 0, 1'b1);
@@ -43,13 +44,13 @@ class uart_test extends udma_test_base;
   endtask
 
   task run_port(int i);
-    // Every data width, with and without parity and the second stop bit
-    for (int unsigned bits = 5; bits <= 8; bits++) begin
-      full_duplex(i, $urandom_range(40, 8), bits, bits[0], bits[1], $urandom_range(24, 1),
+    // Every combination of data width, parity and stop bits
+    for (int unsigned format = 0; format < 16; format++) begin
+      full_duplex(i, UartMaxBaud, 5 + format / 4, format[0], format[1], $urandom_range(12, 2),
                   $urandom_range(3));
     end
-    full_duplex(i, 8, 8, 1'b1, 1'b1, 1, 3);     // shortest transfer
-    full_duplex(i, 10, 8, 1'b1, 1'b0, 200, 1);  // longer than any internal buffer
+    full_duplex(i, UartMaxBaud, 8, 1'b1, 1'b1, 1, 3);    // shortest transfer
+    full_duplex(i, UartMaxBaud, 8, 1'b1, 1'b0, 200, 1);  // longer than any internal buffer
     back_to_back(i);
     polled_receive(i);
     polling_mode(i);
@@ -57,23 +58,23 @@ class uart_test extends udma_test_base;
     clean_fifo(i);
     one_direction(i);
     parity_errors(i);
-    dividers(i);
+    largest_divider(i);
     unused_offset(i);
   endtask
 
-  task full_duplex(int i, int unsigned div, int unsigned bits, bit parity, bit two_stop,
-                   int unsigned n, int unsigned misalign);
-    env.uart_setup(i, div, bits, parity, two_stop, 0);
+  task full_duplex(int i, real baud, int unsigned bits, bit parity, bit two_stop,
+                   int unsigned n, int unsigned misalign, bit random_gaps = 1'b0);
+    env.uart_setup(i, baud, bits, parity, two_stop, 0);
     fork
       env.uart_tx(i, udma_env::random_bytes(n), misalign);
-      env.uart_rx(i, udma_env::random_bytes(n), misalign);
+      env.uart_rx(i, udma_env::random_bytes(n), misalign, 1'b0, random_gaps);
     join
     drain(i);
   endtask
 
   // Queue a second TX buffer while the first is still running.
   task back_to_back(int i);
-    env.uart_setup(i, 16, 8, 1'b0, 1'b0, 0);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, 0);
     env.uart_tx(i, udma_env::random_bytes(20), 0);
     env.uart_tx(i, udma_env::random_bytes(13), 2);
     drain(i);
@@ -95,7 +96,7 @@ class uart_test extends udma_test_base;
   task polled_receive(int i);
     logic [7:0] data;
     env.write_reg(IdUart + i + 1, UartIrqEn, RxIrqEn);
-    env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, 0);
     repeat (4) begin
       data = 8'($urandom);
       env.uart_send(i, data, 1'b0, 1'b0);
@@ -111,7 +112,7 @@ class uart_test extends udma_test_base;
     logic [7:0] data;
     for (int irq = 0; irq < 2; irq++) begin
       env.write_reg(IdUart + i + 1, UartIrqEn, irq != 0 ? RxIrqEn : 32'h0);
-      env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+      env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, RxPollingEn);
       repeat (2) begin
         data = 8'($urandom);
         env.uart_send(i, data, 1'b0, 1'b0);
@@ -131,7 +132,7 @@ class uart_test extends udma_test_base;
     int unsigned lost_before;
     for (int err_irq = 0; err_irq < 2; err_irq++) begin
       env.write_reg(IdUart + i + 1, UartIrqEn, err_irq != 0 ? ErrIrqEn : 32'h0);
-      env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+      env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, RxPollingEn);
       sent        = udma_env::random_bytes($urandom_range(4, 2));
       lost_before = env.uart_vif[i].overflows;
       foreach (sent[k]) env.uart_send(i, sent[k], 1'b0, 1'b0);
@@ -152,7 +153,7 @@ class uart_test extends udma_test_base;
   task clean_fifo(int i);
     logic [31:0] setup, got;
     logic [7:0]  data;
-    env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, RxPollingEn);
     env.read_reg(IdUart + i + 1, UartSetup, setup);
     env.uart_send(i, 8'($urandom), 1'b0, 1'b0);  // left in the FIFO
     env.wait_cycles(100);
@@ -174,7 +175,7 @@ class uart_test extends udma_test_base;
     logic [31:0] got;
     int unsigned low;
     bit          done;
-    env.uart_setup(i, 12, 8, 1'b0, 1'b0, RxPollingEn, 1'b1, 1'b0);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, RxPollingEn, 1'b1, 1'b0);
     fork
       env.uart_tx(i, udma_env::random_bytes(6), 0);
       repeat (3) env.uart_vif[i].send(8'($urandom), 1'b0);  // RX is off, so nothing expects it
@@ -183,7 +184,7 @@ class uart_test extends udma_test_base;
     env.read_reg(IdUart + i + 1, UartValid, got);
     check_eq($sformatf("UART%0d VALID with only EN_TX", i), got, 32'h0);
 
-    env.uart_setup(i, 12, 8, 1'b0, 1'b0, 0, 1'b0, 1'b1);
+    env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, 0, 1'b0, 1'b1);
     low  = 0;
     done = 1'b0;
     fork
@@ -205,7 +206,7 @@ class uart_test extends udma_test_base;
     logic [31:0] got;
     for (int err_irq = 0; err_irq < 2; err_irq++) begin
       env.write_reg(IdUart + i + 1, UartIrqEn, err_irq != 0 ? ErrIrqEn : 32'h0);
-      env.uart_setup(i, 12, 8, 1'b1, 1'b0, 0);
+      env.uart_setup(i, UartMaxBaud, 8, 1'b1, 1'b0, 0);
       repeat (2) begin
         env.uart_send(i, 8'($urandom), 1'b1, 1'b0);
         env.wait_cycles(100);
@@ -216,13 +217,12 @@ class uart_test extends udma_test_base;
       end
     end
     env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
-    full_duplex(i, 12, 8, 1'b1, 1'b0, 4, 0);  // still working afterwards
+    full_duplex(i, UartMaxBaud, 8, 1'b1, 1'b0, 4, 0);  // still working afterwards
   endtask
 
-  // The smallest dividers that work, and the largest. A bit lasts divider + 1 cycles.
-  task dividers(int i);
-    for (int unsigned div = 2; div <= 7; div++) full_duplex(i, div, 8, 1'b1, 1'b0, 4, 0);
-    full_duplex(i, 65535, 5, 1'b0, 1'b0, 1, 0);
+  // One character with DIV = 65535, which uses every bit of the divider.
+  task largest_divider(int i);
+    full_duplex(i, env.uart_min_baud(), 5, 1'b0, 1'b0, 1, 0);
   endtask
 
   // The offsets after DATA hold no register.
@@ -234,15 +234,17 @@ class uart_test extends udma_test_base;
     check_eq($sformatf("UART%0d read of an unused offset", i), got, 32'h0);
   endtask
 
-  // Changing the format needs an idle line. The limit allows 5 ms and two frames of 12 bits.
+  // Changing the format needs an idle line. The limit allows 5 ms, and a frame of 12 bits for each
+  // character still to be sent, plus 40 for a transfer that is queued.
   task drain(int i);
     realtime limit;
-    limit = $realtime + 5ms + 24 * env.uart_vif[i].bit_time;
+    limit = $realtime + 5ms +
+            12 * (env.sb.uart_tx_expected[i].size() + 40) * env.uart_vif[i].bit_time;
     while ((env.sb.uart_tx_expected[i].size() != 0 || env.sb.uart_rx[i].busy() ||
             env.sb.uart_tx[i].busy()) && $realtime < limit) begin
       env.wait_cycles(20);
     end
     if ($realtime >= limit) tb_error($sformatf("UART%0d: transfer did not finish", i));
-    env.wait_cycles(400);  // let the last stop bits finish
+    #(3 * env.uart_vif[i].bit_time);  // let the last stop bits finish
   endtask
 endclass

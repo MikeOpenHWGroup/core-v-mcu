@@ -91,6 +91,10 @@ package udma_tb_pkg;
     logic        parity_en;
   } uart_setup_t;
 
+  // The highest baud rate that the User Manual supports, and the rates that the tests use
+  localparam int unsigned UartMaxBaud = 115200;
+  localparam int unsigned UartBauds [7] = '{300, 2400, 9600, 19200, 38400, 57600, 115200};
+
   // SPI_CMD encodings
   typedef enum logic [3:0] {
     SpiCfg = 4'h0, SpiSot = 4'h1, SpiSendCmd = 4'h2, SpiDummy = 4'h4, SpiWait = 4'h5,

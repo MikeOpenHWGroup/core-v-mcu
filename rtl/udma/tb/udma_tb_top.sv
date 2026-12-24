@@ -31,7 +31,7 @@ module udma_tb_top #(
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
 
-  localparam realtime SimTimeout = 100ms;
+  localparam realtime SimTimeout = 2s;
 
   // Unrelated clocks. The periods are randomized before the clocks start.
   realtime sys_period = 10ns;
@@ -267,6 +267,12 @@ module udma_tb_top #(
     if (!$value$plusargs("FAULT=%s", fault_name)) fault_name = "none";
     sys_period    = $urandom_range(12000, 8000) * 1ps;
     periph_period = $urandom_range(25000, 9000) * 1ps;
+    // The UART tests use 50 MHz and 5 MHz, within 0.5%, as software does. The small spread makes
+    // the clocks drift against each other. The other tests share the clock with QSPI and I2C.
+    if (test_name inside {"uart_test", "uart_baud_test"}) begin
+      sys_period    = $urandom_range(20100, 19900) * 1ps;
+      periph_period = $urandom_range(201000, 199000) * 1ps;
+    end
     init_known_issues();
     tb_info($sformatf("test %s, fault %s, sys clock %0.3f ns, periph clock %0.3f ns", test_name,
                       fault_name, sys_period / 1ns, periph_period / 1ns));

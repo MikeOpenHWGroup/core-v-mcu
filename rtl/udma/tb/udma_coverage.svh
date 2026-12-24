@@ -106,16 +106,36 @@ class udma_coverage;
       bins tx_only = {1}; bins rx_only = {2}; bins both = {3};
     }
     cp_div: coverpoint setup[31:16] iff (setup[9:8] != 0 && !setup[5]) {
-      bins to_7 = {[1:7]}; bins to_255 = {[8:255]}; bins over_8_bits = {[256:65535]};
+      bins to_255 = {[42:255]}; bins over_8_bits = {[256:65535]};
     }
     cp_clean_fifo: coverpoint setup[5] {bins clean = {1};}
     x_format: cross cp_bits, cp_parity, cp_stop;
+  endgroup
+
+  // One sample for each write to UART_SETUP that enables the UART. baud is the rate in UartBauds
+  // that DIV was calculated for, or 0. The report lists the combinations that were run.
+  covergroup cg_uart_baud with function sample(int unsigned baud, bit parity, bit two_stop);
+    cp_baud: coverpoint baud {
+      bins baud_300 = {300}; bins baud_2400 = {2400}; bins baud_9600 = {9600};
+      bins baud_19200 = {19200}; bins baud_38400 = {38400}; bins baud_57600 = {57600};
+      bins baud_115200 = {115200};
+    }
+    cp_parity: coverpoint parity {bins off = {0}; bins on = {1};}
+    cp_stop: coverpoint two_stop {bins one = {0}; bins two = {1};}
+    x_combination: cross cp_baud, cp_parity, cp_stop;
   endgroup
 
   // One sample for each character sent to the DUT
   covergroup cg_uart_rx with function sample(uart_delivery_e delivery, bit tx_active);
     cp_delivery: coverpoint delivery;
     cp_duplex: coverpoint tx_active {bins rx_alone = {0}; bins during_tx = {1};}
+  endgroup
+
+  // One sample for each character sent with a random gap before it, in sixteenths of a bit
+  covergroup cg_uart_gap with function sample(int unsigned sixteenths);
+    cp_gap: coverpoint sixteenths {
+      bins back_to_back = {0}; bins under_a_bit = {[1:15]}; bins one_to_ten_bits = {[16:160]};
+    }
   endgroup
 
   // One sample for each read of ERROR
@@ -288,6 +308,8 @@ class udma_coverage;
     cg_datasize      = new();
     cg_event         = new();
     cg_uart_setup    = new();
+    cg_uart_baud     = new();
+    cg_uart_gap      = new();
     cg_uart_rx       = new();
     cg_uart_error    = new();
     cg_uart_overflow = new();
