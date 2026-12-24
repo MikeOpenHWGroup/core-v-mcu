@@ -1,0 +1,28 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# RX_CLEAN_FIFO leaves VALID set, so the old character is still read from DATA.
+--- a/rtl/udma/udma_uart/rtl/udma_uart_reg_if.sv
++++ b/rtl/udma/udma_uart/rtl/udma_uart_reg_if.sv
+@@ -202,9 +202,7 @@
+             else if(s_err_clr)
+                 r_err_parity <= 1'b0;
+ 
+-           if (r_uart_rx_clean_fifo) begin
+-              r_uart_rx_data_valid <= 1'b0;
+-           end else if (r_uart_rx_polling_en | r_uart_rx_irq_en) begin
++           if (r_uart_rx_polling_en | r_uart_rx_irq_en) begin
+               if(rx_valid_i & ~s_rx_valid_clr) begin
+                  r_uart_rx_data       <= rx_data_i;
+                  r_uart_rx_data_valid <= rx_valid_i;
