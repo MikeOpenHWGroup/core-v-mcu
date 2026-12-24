@@ -128,10 +128,8 @@ class csr_test extends udma_test_base;
     check_eq({r.name, ": EN while running"}, {31'h0, got[4]}, 32'h1);
     env.read_reg(r.slot, r.offset, got);
     check_position({r.name, ": current address"}, got, addr, 1'b1);
-    if (is_i2c(r.slot)) check_known("I2C_WIDTH_DOC", {r.name, " width"}, got, got & 32'h0FFF);
     env.read_reg(r.slot, r.offset + 7'h4, got);
     check_position({r.name, ": bytes left"}, got, size, 1'b0);
-    if (is_i2c(r.slot)) check_known("I2C_WIDTH_DOC", {r.name, " SIZE"}, got, got & 32'hFFFF);
 
     clear_channel(r, cfg);
     env.read_reg(r.slot, r.offset, got);

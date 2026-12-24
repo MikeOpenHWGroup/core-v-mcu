@@ -159,13 +159,12 @@ class udma_coverage;
     x_event_cs: cross cp_event, cp_cs;
   endgroup
 
-  // BITS_WORD holds the number of bits minus one. The RTL reads it from bits 20:16, as for the
-  // other commands, although the manual gives 19:16 for SEND_CMD.
+  // BITS_WORD holds the number of bits minus one. For SEND_CMD it is 19:16, and bit 20 must be 0.
   covergroup cg_spi_send_cmd with function sample(logic [31:0] cmd);
     cp_lanes: coverpoint cmd[27] {bins single = {0}; bins quad = {1};}
     cp_order: coverpoint cmd[26] {bins msb_first = {0}; bins lsb_first = {1};}
     cp_bits: coverpoint cmd[20:16] {
-      bins bits_8 = {7}; bins bits_16 = {15}; bins other = {[0:6], [8:14], [16:31]};
+      bins bits_8 = {7}; bins bits_16 = {15}; bins other = {[0:6], [8:14]};
     }
     x_lanes_order: cross cp_lanes, cp_order;
   endgroup

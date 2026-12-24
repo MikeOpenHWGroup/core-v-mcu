@@ -51,7 +51,6 @@ class udma_reg_model;
   endfunction
 
   // SADDR, SIZE and CFG of one channel. cfg_mask covers the plain read/write CFG bits.
-  // The I2C chapter gives SADDR 11:0 and SIZE 15:0: see I2C_WIDTH_DOC.
   function void add_channel(string prefix, int unsigned slot, logic [6:0] base,
                             logic [31:0] cfg_reset, logic [31:0] cfg_mask);
     add({prefix, "_SADDR"}, slot, base, RegAddr, 0, L2AddrMask);
@@ -61,7 +60,7 @@ class udma_reg_model;
 
   function new();
     string n;
-    // RTL value: one bit per peripheral. The manual gives REG_CG and REG_RST as 31:0.
+    // REG_CG and REG_RST have one bit per peripheral.
     add("CTRL.REG_CG", 0, CtrlCg, RegRw, 0, 32'h1FF);
     add("CTRL.REG_CFG_EVT", 0, CtrlCfgEvt, RegRw, 0, 32'hFFFF_FFFF);
     add("CTRL.REG_RST", 0, CtrlRst, RegAction, 0, 32'h1FF);
