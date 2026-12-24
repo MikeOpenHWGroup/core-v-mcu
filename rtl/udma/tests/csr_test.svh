@@ -47,7 +47,6 @@ class csr_test extends udma_test_base;
       return r.rw_mask;  // EN and CLR act on the channel
     end
     if (r.name.substr(0, 3) == "UART" && r.offset == UartSetup) return ~32'h20;
-    if (r.name == "CAM.CFG_GLOB") return 32'h7FFF_FFFF;  // EN is checked separately
     return 32'hFFFF_FFFF;
   endfunction
 
@@ -62,14 +61,8 @@ class csr_test extends udma_test_base;
 
   // Behavior that the RTL is known not to implement. See the known-issues list.
   task check_known_differences();
-    logic [31:0] got;
     check_known("EVENTS_UNDRIVEN", "unused event lines",
                 {31'h0, |env.event_vif.dut_events[127:4*NumPeriphs]}, 32'h0);
-    env.write_reg(IdCam + 1, 7'h20, 32'h8000_0000);
-    env.wait_cycles(50);
-    env.read_reg(IdCam + 1, 7'h20, got);
-    check_known("CAM_EN_READBACK", "CFG_GLOB", got, 32'h8000_0000);
-    env.write_reg(IdCam + 1, 7'h20, 32'h0);
   endtask
 
   task check_read_write();

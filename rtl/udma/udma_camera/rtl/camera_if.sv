@@ -182,7 +182,7 @@ module camera_if
         .cfg_rx_curr_addr_i ( cfg_rx_curr_addr_i  ),
         .cfg_rx_bytes_left_i( cfg_rx_bytes_left_i ),
 
-        .cfg_cam_ip_en_i     ( 1'b0 ),
+        .cfg_cam_ip_en_i     ( s_cfg_en     ),
         .cfg_cam_vsync_polarity_o ( s_cam_vsync_polarity   ),
         .cfg_cam_cfg_o       ( s_cfg_glob   ),
         .cfg_cam_cfg_ll_o    ( s_cfg_ll     ),
