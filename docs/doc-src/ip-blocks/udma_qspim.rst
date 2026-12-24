@@ -291,10 +291,15 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 |                      |        | - 0x1: Transmit LSB first                                    |
 |                      |        |                                                              |
 +----------------------+--------+--------------------------------------------------------------+
-| BITS_WORD            | 19:16  | 2 pow BITS_WORD in a word.                                   |
+| BITS_WORD            | 19:16  | Number of bits in a word, minus one:                         |
+|                      |        |                                                              |
+|                      |        | - 0x7: 8 bits                                                |
+|                      |        | - 0xF: 16 bits                                               |
+|                      |        |                                                              |
+|                      |        | Bit 20 must be 0.                                            |
 +----------------------+--------+--------------------------------------------------------------+
-| COMMAND_DATA         | 15:0   | Command data to transmit. MSB must always be aligned to bit  |
-|                      |        | 15 if command size is less than 16 bits.                     |
+| COMMAND_DATA         | 15:0   | Command data to transmit, aligned to bit 0. For example, an  |
+|                      |        | 8-bit command goes in bits 7:0.                              |
 +----------------------+--------+--------------------------------------------------------------+
 
 - SPI_CMD_WAIT
@@ -327,9 +332,9 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 
 - SPI_CMD_DUMMY
 
-   When a SPI_CMD_DUMMY command is detected, the uDMA QSPI reads BITS_WORD amount of data from the external device. However, it drives the valid line of the RX DC FIFO low, indicating that no valid data is present on the data line.
-   This mechanism ensures that the BITS_WORD amount of incoming data from the external device is discarded and not stored in the L2 memory.
-   Users can insert any number of dummy cycles by including the SPI_CMD_DUMMY command in the command sequence. Each occurrence of SPI_CMD_DUMMY introduces one dummy cycle. Dummy command are applicable only during RX operations.
+   This command inserts the number of dummy clock cycles set by the DUMMY_CYC field.
+   Data received during these cycles is discarded and not stored in L2 memory.
+   Each SPI_CMD_DUMMY command inserts from 1 to 32 dummy cycles. Dummy commands are applicable only during RX operations.
 
 +----------------------+--------+------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                      |
@@ -338,6 +343,12 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 |                      |        | Inserts a dummy command during Rx operation.                     |
 |                      |        | On receiving this command, the uDMA QSPI interface stops         |
 |                      |        | forwarding Rx data to the uDMA core via uDMA RX DC FIFO.         |
++----------------------+--------+------------------------------------------------------------------+
+| DUMMY_CYC            | 20:16  | Number of dummy clock cycles, minus one:                         |
+|                      |        |                                                                  |
+|                      |        | - 0x00: 1 cycle                                                  |
+|                      |        | - 0x07: 8 cycles                                                 |
+|                      |        | - 0x1F: 32 cycles                                                |
 +----------------------+--------+------------------------------------------------------------------+
 
 - SPI_CMD_TX_DATA
@@ -375,9 +386,13 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 |                      |        | - 0x1: 2 words per transfer                                      |
 |                      |        | - 0x2: 4 words per transfer                                      |
 +----------------------+--------+------------------------------------------------------------------+
-| BITS_WORD            | 20:16  | 2 pow BITS_WORD in a word                                        |
+| BITS_WORD            | 20:16  | Number of bits in a word, minus one:                             |
+|                      |        |                                                                  |
+|                      |        | - 0x07: 8 bits                                                   |
+|                      |        | - 0x0F: 16 bits                                                  |
+|                      |        | - 0x1F: 32 bits                                                  |
 +----------------------+--------+------------------------------------------------------------------+
-| SIZE                 | 15:0   | Total number of words to send.                                   |
+| SIZE                 | 15:0   | Number of words to send, minus one.                              |
 +----------------------+--------+------------------------------------------------------------------+
 
 - SPI_CMD_RX_DATA
@@ -417,9 +432,13 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 |                      |        | - 0x1: 2 words per transfer                                      |
 |                      |        | - 0x2: 4 words per transfer                                      |
 +----------------------+--------+------------------------------------------------------------------+
-| BITS_WORD            | 20:16  | 2 pow BITS_WORD in a word                                        |
+| BITS_WORD            | 20:16  | Number of bits in a word, minus one:                             |
+|                      |        |                                                                  |
+|                      |        | - 0x07: 8 bits                                                   |
+|                      |        | - 0x0F: 16 bits                                                  |
+|                      |        | - 0x1F: 32 bits                                                  |
 +----------------------+--------+------------------------------------------------------------------+
-| SIZE                 | 15:0   | Total number of words to receive.                                |
+| SIZE                 | 15:0   | Number of words to receive, minus one.                           |
 +----------------------+--------+------------------------------------------------------------------+
 
 - SPI_CMD_RPT
@@ -511,7 +530,10 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 |                      |        | - 0x2: Check only 0s                                                               |
 |                      |        | - 0x3: Checks if the set bit in COMP_DATA and received data are different.         |
 +----------------------+--------+------------------------------------------------------------------------------------+
-| BITS_WORD            | 19:16  |  2 pow BITS_WORD in a word                                                         |
+| BITS_WORD            | 19:16  | Number of bits in a word, minus one:                                               |
+|                      |        |                                                                                    |
+|                      |        | - 0x7: 8 bits                                                                      |
+|                      |        | - 0xF: 16 bits                                                                     |
 +----------------------+--------+------------------------------------------------------------------------------------+
 | COMP_DATA            | 15:0   | Expected data to compare against received value                                    |
 +----------------------+--------+------------------------------------------------------------------------------------+
@@ -537,9 +559,13 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 |                      |        | - 0x1: 2 words per transfer/receive                           |
 |                      |        | - 0x2: 4 words per transfer/receive                           |
 +----------------------+--------+---------------------------------------------------------------+
-| BITS_WORD            | 20:16  | 2 pow BITS_WORD in a word                                     |
+| BITS_WORD            | 20:16  | Number of bits in a word, minus one:                          |
+|                      |        |                                                               |
+|                      |        | - 0x07: 8 bits                                                |
+|                      |        | - 0x0F: 16 bits                                               |
+|                      |        | - 0x1F: 32 bits                                               |
 +----------------------+--------+---------------------------------------------------------------+
-| SIZE                 | 15:0   | Total number of words to send/receive                         |
+| SIZE                 | 15:0   | Number of words to send/receive, minus one.                   |
 +----------------------+--------+---------------------------------------------------------------+
 
 
