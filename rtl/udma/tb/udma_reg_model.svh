@@ -110,7 +110,6 @@ class udma_reg_model;
     add("SDIO.CLK_DIV", IdSdio + 1, 7'h40, RegRw, 0, 32'hFF);
     add("SDIO.STATUS", IdSdio + 1, 7'h44, RegRo, 0, 0);
 
-    // RTL value: RX_CFG.DATASIZE resets to 0; manual says 2: see CAM_DATASIZE_RESET.
     add_channel("CAM.RX", IdCam + 1, RxSaddr, 0, 32'h7);
     // RTL value: CFG_GLOB.EN (bit 31) always reads 0; manual says RW: see CAM_EN_READBACK.
     add("CAM.CFG_GLOB", IdCam + 1, 7'h20, RegRw, 0, 32'h7FFF_FFFF);

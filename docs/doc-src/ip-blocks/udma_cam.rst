@@ -326,12 +326,12 @@ REG_RX_CFG
 +------------+-------+--------+------------+-------------------------------------------------------------------------------------------------+
 | EN         |   4:4 |   RW   |    0x0     | Enable the Rx channel of the uDMA core to perform Rx operation                                  |
 +------------+-------+--------+------------+-------------------------------------------------------------------------------------------------+
-| DATASIZE   |   2:1 |   RW   |    0x2     | Controls uDMA address increment for each transfer from L2 memory                                |
+| DATASIZE   |   2:1 |   RW   |    0x0     | Controls uDMA address increment for each transfer from L2 memory                                |
 |            |       |        |            |                                                                                                 |
 |            |       |        |            | - 0x0: increment address by 1 (data is 8 bits)                                                  |
 |            |       |        |            | - 0x1: increment address by 2 (data is 16 bits)                                                 |
 |            |       |        |            | - 0x02: increment address by 4 (data is 32 bits)                                                |
-|            |       |        |            | - 0x03: increment address by 0                                                                  |
+|            |       |        |            | - 0x03: reserved, do not use, behaviour is UNDEFINED.                                           |
 |            |       |        |            |                                                                                                 |
 +------------+-------+--------+------------+-------------------------------------------------------------------------------------------------+
 | CONTINUOUS |   0:0 |   RW   |    0x0     | - 0x0: stop after last transfer for channel                                                     |

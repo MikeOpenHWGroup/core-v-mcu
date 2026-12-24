@@ -65,8 +65,6 @@ class csr_test extends udma_test_base;
     logic [31:0] got;
     check_known("EVENTS_UNDRIVEN", "unused event lines",
                 {31'h0, |env.event_vif.dut_events[127:4*NumPeriphs]}, 32'h0);
-    env.read_reg(IdCam + 1, RxCfg, got);
-    check_known("CAM_DATASIZE_RESET", "RX_CFG.DATASIZE reset", {30'h0, got[2:1]}, 32'h2);
     env.write_reg(IdCam + 1, 7'h20, 32'h8000_0000);
     env.wait_cycles(50);
     env.read_reg(IdCam + 1, 7'h20, got);

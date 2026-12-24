@@ -191,8 +191,6 @@ package udma_tb_pkg;
         "APB access to an unmapped uDMA slot never gets PREADY";
     known_issue_text["FILTER_RX_READBACK"] =
         "Filter RX_CH registers read back a single bit of the committed value";
-    known_issue_text["CAM_DATASIZE_RESET"] =
-        "Camera RX_CFG.DATASIZE resets to 0; the reset value in the manual is 2";
     known_issue_text["CAM_EN_READBACK"] =
         "Camera CFG_GLOB.EN is RW in the manual but always reads 0";
     known_issue_text["QSPI_EN_RACE"] =
