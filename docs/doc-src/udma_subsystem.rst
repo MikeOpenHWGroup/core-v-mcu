@@ -557,16 +557,19 @@ UDMA_CLK_EN
 +-------------------+-------+--------+----------+--------------------------------------------------------------------------+
 | Field             |  Bits | Access | Default  | Description                                                              |
 +===================+=======+========+==========+==========================================================================+
-| PERIPH_CLK_ENABLE |  31:0 |   RW   |  0x0     | Enable for uDMA Subsystem peripheral clocks, Bit mappings are as follows |
+| PERIPH_CLK_ENABLE |   8:0 |   RW   |  0x0     | Enable for uDMA Subsystem peripheral clocks, Bit mappings are as follows |
 |                   |       |        |          |                                                                          |
 |                   |       |        |          |  - UART0   0                                                             |
 |                   |       |        |          |  - UART1   1                                                             |
 |                   |       |        |          |  - QSPIM0  2                                                             |
-|                   |       |        |          |  - QSPIM1 need to confirm                                                |
-|                   |       |        |          |  - I2CM0   3                                                             | 
-|                   |       |        |          |  - I2CM1   4                                                             |
-|                   |       |        |          |  - SDIO0   5                                                             |
-|                   |       |        |          |  - CAM0    5                                                             |
+|                   |       |        |          |  - QSPIM1  3                                                             |
+|                   |       |        |          |  - I2CM0   4                                                             |
+|                   |       |        |          |  - I2CM1   5                                                             |
+|                   |       |        |          |  - SDIO0   6                                                             |
+|                   |       |        |          |  - CAM0    7                                                             |
+|                   |       |        |          |  - FILTER0 8                                                             |
+|                   |       |        |          |                                                                          |
+|                   |       |        |          | Bits 31:9 are not implemented and read as 0.                             |
 |                   |       |        |          |                                                                          |
 |                   |       |        |          | see core-v-mcu_config 'Peripheral clock enable masks' for more           |
 |                   |       |        |          | information of bit positions                                             |
@@ -598,16 +601,19 @@ UDMA_RST
 +-------------------+-------+--------+----------+------------------------------------------------------------------+
 | Field             |  Bits | Access | Default  | Description                                                      |
 +===================+=======+========+==========+==================================================================+
-| PERIPH_RESET      |  31:0 |   RW   |  0x0     | Reset for uDMA Subsystem Peripherals,Bit mappings are as follows |
+| PERIPH_RESET      |   8:0 |   RW   |  0x0     | Reset for uDMA Subsystem Peripherals,Bit mappings are as follows |
 |                   |       |        |          |                                                                  |    
 |                   |       |        |          |  - UART0   0                                                     |
 |                   |       |        |          |  - UART1   1                                                     |
 |                   |       |        |          |  - QSPIM0  2                                                     |
-|                   |       |        |          |  - QSPIM1 need to confirm                                        |
-|                   |       |        |          |  - I2CM0   3                                                     | 
-|                   |       |        |          |  - I2CM1   4                                                     |
-|                   |       |        |          |  - SDIO0   5                                                     |
-|                   |       |        |          |  - CAM0    5                                                     |
+|                   |       |        |          |  - QSPIM1  3                                                     |
+|                   |       |        |          |  - I2CM0   4                                                     |
+|                   |       |        |          |  - I2CM1   5                                                     |
+|                   |       |        |          |  - SDIO0   6                                                     |
+|                   |       |        |          |  - CAM0    7                                                     |
+|                   |       |        |          |  - FILTER0 8                                                     |
+|                   |       |        |          |                                                                  |
+|                   |       |        |          | Bits 31:9 are not implemented and read as 0.                     |
 |                   |       |        |          |                                                                  |
 |                   |       |        |          | see core-v-mcu_config 'Peripheral clock enable masks' for more   |
 |                   |       |        |          | information of bit positions                                     |

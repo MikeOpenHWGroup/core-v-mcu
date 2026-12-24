@@ -583,7 +583,7 @@ The Rx and Tx channels of the uDMA core can be configured using either the chann
 |                      |        | - 0x0: 1 word per transfer, increment address by 1 (data is 8 bits)   |
 |                      |        | - 0x1: 2 words per transfer, increment address by 2 (data is 16 bits) |
 |                      |        | - 0x2: 4 words per transfer, increment address by 4 (data is 32 bits) |
-|                      |        | - 0x3: 1 word per transfer, increment address by 1 (data is 8 bits)   |
+|                      |        | - 0x3: reserved, do not use. Behaviour is UNDEFINED.                  |
 |                      |        |                                                                       |
 |                      |        |  Depending on the value TX_RXN command field, it can update           |
 |                      |        |  the value of cfg_rx_datasize_o or cfg_tx_datasize_o pins.            |
@@ -863,7 +863,7 @@ RX_CFG
 |            |       |        |            | - 0x00: increment address by 1 (data is 8 bits)                                    |
 |            |       |        |            | - 0x01: increment address by 2 (data is 16 bits)                                   |
 |            |       |        |            | - 0x02: increment address by 4 (data is 32 bits)                                   |
-|            |       |        |            | - 0x03: increment address by 1 (data is 8 bits)                                    |
+|            |       |        |            | - 0x03: reserved, do not use. Behaviour is UNDEFINED.                              |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 | CONTINUOUS |   0:0 |   RW   |    0x0     | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |            | - 0x1: after last transfer for channel, reload buffer size                         |
@@ -925,7 +925,7 @@ TX_CFG
 |            |       |        |            | - 0x00: increment address by 1 (data is 8 bits)                                    |
 |            |       |        |            | - 0x01: increment address by 2 (data is 16 bits)                                   |
 |            |       |        |            | - 0x02: increment address by 4 (data is 32 bits)                                   |
-|            |       |        |            | - 0x03: increment address by 1 (data is 8 bits)                                    |
+|            |       |        |            | - 0x03: reserved, do not use. Behaviour is UNDEFINED.                              |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 | CONTINUOUS |   0:0 |   RW   |            | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |    0x0     | - 0x1: after last transfer for channel,reload buffer size                          |
