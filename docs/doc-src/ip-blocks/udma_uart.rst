@@ -30,7 +30,7 @@ Features
 - Includes an optional parity bit at the end of the data bits during transmission or checks the parity bit in case of a reception.
 - One configuration CSR, ``UART_SETUP`` to configure both the transmit and receive blocks.
 - Tx and Rx channels are fully decoupled and support full-duplex communication.
-- Baud rate is determined by configuring a counter, which is driven by ``ref_clk``. The counter is configured with a divisor (``DIV`` bit of ``UART_SETUP``): each bit lasts DIV + 1 ref_clk cycles.
+- Baud rate is determined by configuring a counter, which is driven by the peripheral clock. The counter is configured with a divisor (``DIV`` field of ``UART_SETUP``). The maximum supported baud rate is 115200.
 - Supports both polling and interrupt mode.
 
 Block Architecture
@@ -403,8 +403,8 @@ UART_SETUP
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
 | Field         |  Bits | Access | Default    | Description                                                               |
 +===============+=======+========+============+===========================================================================+
-| DIV           | 31:16 |   RW   |   0x0      | Each bit lasts DIV + 1 ref_clk cycles, so the baud rate is the ref_clk    |
-|               |       |        |            | frequency divided by (DIV + 1). Must be at least 2 for a valid baud rate  |
+| DIV           | 31:16 |   RW   |   0x0      | Baud rate divisor. Each bit lasts DIV + 1 peripheral clock cycles.        |
+|               |       |        |            | See `Baud Rate`_ for how to calculate DIV, and for its limits.            |
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
 | EN_RX         |   9:9 |   RW   |   0x0      | Enable the uDMA UART to read data from external device.                   |
 +---------------+-------+--------+------------+---------------------------------------------------------------------------+
@@ -483,7 +483,35 @@ Clock Enable, Reset & Configure uDMA UART
 - Configure uDMA Core's PERIPH_CLK_ENABLE to enable uDMA UART's peripheral clock. A peripheral clock is used to calculate the baud rate in uDMA UART.
 - Configure uDMA Core's PERIPH_RESET CSR to issue a reset signal to uDMA UART. It acts as a soft reset for uDMA UART.
 - Configure UART operation using SETUP CSR. Refer to the CSR details for detailed information.
-- The DIV field of UART_SETUP must be at least 2. Each bit lasts DIV + 1 ref_clk cycles, so the baud rate is the ref_clk frequency divided by (DIV + 1): for a baud rate B, set DIV to round(f_ref_clk / B) - 1.
+- Set the DIV field of UART_SETUP for the desired baud rate. See `Baud Rate`_.
+
+Baud Rate
+^^^^^^^^^
+The maximum supported baud rate is 115200 (DIV == 42 for a 5MHz peripheral clock).
+Behaviour is UNDEFINED for higher baud rates or smaller values of DIV.
+
+Each bit lasts DIV + 1 cycles of the peripheral clock.
+Calculate DIV from the peripheral clock frequency and the desired baud rate, rounding to the nearest integer::
+
+   DIV = round(peripheral clock frequency / baud rate) - 1
+
+The table below gives the value of DIV for a baud rate of 115200:
+
++------------------+-----+------------------+--------+
+| Peripheral clock | DIV | Actual baud rate | Error  |
++==================+=====+==================+========+
+| 5 MHz            | 42  | 116279           | +0.94% |
++------------------+-----+------------------+--------+
+| 10 MHz           | 86  | 114943           | -0.22% |
++------------------+-----+------------------+--------+
+| 20 MHz           | 173 | 114943           | -0.22% |
++------------------+-----+------------------+--------+
+| 25 MHz           | 216 | 115207           | +0.01% |
++------------------+-----+------------------+--------+
+| 50 MHz           | 433 | 115207           | +0.01% |
++------------------+-----+------------------+--------+
+| 100 MHz          | 867 | 115207           | +0.01% |
++------------------+-----+------------------+--------+
 
 Tx Operation
 ^^^^^^^^^^^^
