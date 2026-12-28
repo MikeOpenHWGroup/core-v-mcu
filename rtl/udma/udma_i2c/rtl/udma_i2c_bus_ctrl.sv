@@ -289,8 +289,11 @@ module udma_i2c_bus_ctrl
       begin
         if (sw_rst_i)
           r_cmd_stop <= 1'b0;
-        else if (cmd_valid_i)
-          r_cmd_stop <= cmd_i == `I2C_CMD_STOP;
+        else if (cmd_valid_i && cmd_i == `I2C_CMD_STOP)
+          r_cmd_stop <= 1'b1;
+        else if (r_start)
+          // Not at the next command: the filtered STOP may not have been seen by then
+          r_cmd_stop <= 1'b0;
       end
 
     always @(posedge clk_i or negedge rstn_i)
