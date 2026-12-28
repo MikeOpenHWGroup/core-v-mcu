@@ -560,6 +560,8 @@ Clock Enable, Rest uDMA I2C
 - Configure the uDMA Core's PERIPH_CLK_ENABLE CSR to enable uDMA I2C's peripheral clock.
 - Set the uDMA Core's PERIPH_RESET CSR to issue a soft reset signal to uDMA I2C, which clear CSRs and aborts ongoing transactions.
 - Set the uDMA I2C's SETUP CSR to issue a soft reset signal to uDMA I2C controller to abort any ongoing transactions. 
+  If this aborts a read, the Rx channel remains enabled,
+  so software must also set the CLR bit in the RX_CFG CSR before it starts another read.
 
 *NOTE: Setting the uDMA Core's PERIPH_RESET CSR aborts ongoing transactions and clears all I2C CSRs. In contrast, setting the uDMA I2C's SETUP CSR aborts only the ongoing transactions, without affecting its CSRs.*
 
