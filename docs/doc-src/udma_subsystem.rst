@@ -53,7 +53,7 @@ uDMA core Features
 ------------------
 
 - Tx/Rx Channels: Used for transmitting and receiving data to and from peripherals like I2C, UART, CAMERA etc.
-- TCDM Interface: Read/Write data from/to interleaved(L2) memory.
+- TCDM Interface: Read/Write data from/to L2 memory.
 - APB Interface: Through this interface the CPU can access the CSRs of uDMA subsystem (uDMA Core and peripherals).
 - Configuration Interface (CFG IF): uDMA Core gets the channel(TX/RX) configuration from the uDMA Peripheral channel configuration registers.
 - Double Buffering: uDMA Core reads the channel configuration registers from uDMA Peripherals and creates its local copy for operation, improving throughput.
@@ -124,7 +124,7 @@ RX FIFO is a 4-depth fifo and have 60-bit data len. Data is organised as below: 
 - data:            Represents the data received from uDMA peripheral
 - addr:            L2 memory address to store data
 - dataSize:        Number of bytes to be transmitted to L2 memory in one iteration
-- destinationSize: L2 memory ID (i.e. interleaved, boot rom etc.)
+- destinationSize: Selects the target address region. Always 0, which selects L2 memory
 - stream_id:       Id of channel for which stream is enabled
 - is_stream:       Depicts whether streaming mode is enabled or not
 - l2_bytes:        Current size of data that needs to store in L2 memory
@@ -140,7 +140,7 @@ TX FIFO is a 4-depth fifo and have 60-bit data len. Data is organised as below:
 - addr:            L2 memory address to read data
 - dataSize:        Number of bytes to be read from L2 memory in one iteration
 - ChannelID:       ID of TX channel trying to read from L2 memory
-- destinationSize: L2 memory ID (i.e. interleaved, boot rom etc.)
+- destinationSize: Selects the target address region. Always 0, which selects L2 memory
 
 When the TX channel receives a request to read from L2 memory, it formats the incoming request from the peripheral as described above and stores it in its internal FIFO. Once granted access from the L2 interface, the TX channel retrieves the data from the FIFO, decodes it, and drives the L2 interface signals accordingly.
 
@@ -230,9 +230,12 @@ uDMA Rx chanel applies below address selection logic before putting them on addr
 
 This logic ensures that even if an unaligned memory request comes in, the RX channel properly generates aligned L2 accesses, potentially issuing two writes if needed (current word + next word).
 
-The uDMA subsystem can access only the interleaved memory regions of the Core-V-MCU. To enforce this, the uDMA core forcibly sets bits 
-31:24 of the address to 8'h1C, ensuring that the address targets the interleaved memory space. The lin_ch_destination_i pin is used to
-select the specific target memory within the available L2 memory banks.
+The uDMA subsystem can access all of L2 memory: both non-interleaved memory banks and the interleaved memory.
+To the uDMA subsystem, L2 is one contiguous 512 KB memory, from 0x1C00_0000 to 0x1C07_FFFF.
+The uDMA core sets bits 31:24 of the address to 8'h1C, so every access targets L2.
+The lin_ch_destination_i pin selects the target address region, not a memory bank within L2.
+It is hardcoded to 0 for every channel, which selects L2.
+See :ref:`udma_l2_buffers` for the rules that software must follow when it allocates buffers.
 
 **Byte enable**
 
@@ -648,6 +651,22 @@ Event Detection
 - uDMA core compares the value recived from APB event controller with the value present in UDMA_CFG_EVT register.
 - If the values are equal it generates an event to uDMA peripherals.
 
+.. _udma_l2_buffers:
+
+L2 Buffers
+^^^^^^^^^^
+
+It is the responsibility of software to ensure that every uDMA buffer lies entirely inside L2 memory.
+For each transfer:
+
+- the start address must be in the range 0x1C00_0000 to 0x1C07_FFFF, and
+- the start address plus the transfer size, in bytes, must not exceed 0x1C08_0000.
+
+.. warning::
+   If any part of a buffer is outside L2 memory, the behaviour of the entire MCU is UNDEFINED.
+   The uDMA subsystem does not check for this condition,
+   and does not report it with an error, an event or a status bit.
+
 Pin Diagram
 ------------
 
@@ -898,7 +917,7 @@ RX Channel Interface
 
 **RX Channel Config Interface from uDMA Peripheral to uDMA Core**
 
-- ``rx_lin_destination_i``: Used to select L2 memory (interleaved). This interface is hardcode with value 0 within uDMA SS. A value 0 represents 0x1C.
+- ``rx_lin_destination_i``: Selects the target address region. This interface is hardcoded to 0 within the uDMA subsystem, which selects L2 memory (bits 31:24 of the address are 0x1C).
 - ``rx_lin_cfg_startaddr_i``: Start address configuration input.
 - ``rx_lin_cfg_size_i``: Transfer size configuration input.
 - ``rx_lin_cfg_continuous_i``: Continuous transfer mode input.
@@ -942,7 +961,7 @@ TX Channel Interface
 
 **TX Channel Config Interface from uDMA Peripheral to uDMA Core**
 
-- ``tx_lin_destination_i``: Used to select L2 memory (interleaved). This interface is hardcode with value 0 within uDMA SS. A value 0 represents 0x1C.
+- ``tx_lin_destination_i``: Selects the target address region. This interface is hardcoded to 0 within the uDMA subsystem, which selects L2 memory (bits 31:24 of the address are 0x1C).
 - ``tx_lin_cfg_startaddr_i``: Start address config for TX.
 - ``tx_lin_cfg_size_i``: TX transfer size config input.
 - ``tx_lin_cfg_continuous_i``: Continuous transfer mode enable.
