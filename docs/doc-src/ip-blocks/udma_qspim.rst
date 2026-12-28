@@ -57,8 +57,8 @@ In the block diagram above, the DATA lines are 32 bits wide. The DATASIZE pin is
 When transmitting data to uDMA Core, the unused bits are filled with 0x0 to form 32-bit i.e. if the data received from the external device is less that 32 bit the unused bits will be filled with zero.
 The uDMA core interprets data in multiples defined by the datasize bitfield of the CFG CSR.
 
-uDMA QSPI uses the Tx channel interface to read the data and command from the interleaved (L2) memory via the uDMA Core. It transmits the read data to the external QSPI device. 
-uDMA QSPI uses the Rx channel interface to store the data received from the external QSPI device to the interleaved (L2) memory. Refer to <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_  for more information about the Tx and Rx channel functionality of uDMA Core.
+uDMA QSPI uses the Tx channel interface to read the data and command from L2 memory via the uDMA Core. It transmits the read data to the external QSPI device. 
+uDMA QSPI uses the Rx channel interface to store the data received from the external QSPI device to L2 memory. Refer to <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_  for more information about the Tx and Rx channel functionality of uDMA Core.
 
 Dual-clock (DC) Tx (command and data) and Rx FIFO
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1059,15 +1059,15 @@ Tx Operation
 
 - Configure the TX channel using the CMD_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA QSPI’s CMD_SADDR CSR with an interleaved (L2) memory address. QSPI will read the data from this memory address for transmission.
-   - Configure the uDMA QSPI’s CMD_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit CMD_SIZE bytes of data from the CMD_SADDR location of interleaved memory. 
+   - Update uDMA QSPI’s CMD_SADDR CSR with an L2 memory address. QSPI will read the data from this memory address for transmission.
+   - Configure the uDMA QSPI’s CMD_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit CMD_SIZE bytes of data from the CMD_SADDR location of L2 memory. 
 
 **Read transmit data from L2 memory**
 
 - Configure the TX channel using the TX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA QSPI’s TX_SADDR CSR with an interleaved (L2) memory address. QSPI will read the data from this memory address for transmission.
-   - Configure the uDMA QSPI’s TX_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of interleaved memory. 
+   - Update uDMA QSPI’s TX_SADDR CSR with an L2 memory address. QSPI will read the data from this memory address for transmission.
+   - Configure the uDMA QSPI’s TX_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of L2 memory. 
 
 
 After above configuration are made, uDMA QSPI will read the command from L2 memory and automatically configure itself using the command sequence and perform the command operation.
@@ -1079,15 +1079,15 @@ Rx Operation
 
 - Configure the TX channel using the CMD_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA QSPI’s CMD_SADDR CSR with an interleaved (L2) memory address. QSPI will read the data from this memory address for transmission.
-   - Configure the uDMA QSPI’s CMD_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit CMD_SIZE bytes of data from the CMD_SADDR location of interleaved memory. 
+   - Update uDMA QSPI’s CMD_SADDR CSR with an L2 memory address. QSPI will read the data from this memory address for transmission.
+   - Configure the uDMA QSPI’s CMD_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit CMD_SIZE bytes of data from the CMD_SADDR location of L2 memory. 
 
 **Store received data in L2 memory**
 
 - Configure the RX channel using the RX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA QSPI’s RX_SADDR CSR with an interleaved (L2) memory address. QSPI will read the data from this memory address for transmission.
-   - Configure the uDMA QSPI’s RX_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit RX_SIZE bytes of data from the RX_SADDR location of interleaved memory. 
+   - Update uDMA QSPI’s RX_SADDR CSR with an L2 memory address. QSPI will read the data from this memory address for transmission.
+   - Configure the uDMA QSPI’s RX_SIZE CSR with the size of data that the QSPI needs to transmit. uDMA QSPI will copy the transmit RX_SIZE bytes of data from the RX_SADDR location of L2 memory. 
 
 After above configuration are made, uDMA QSPI will read the command from L2 memory and automatically configure itself using the command sequence and perform the command operation.
 
@@ -1108,7 +1108,7 @@ Below is categorization of these pins:
 
 CMD Tx channel interface
 ^^^^^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the CMD Tx channel interface of uDMA QSPI. uDMA QSPI uses these pins to read commands from interleaved (L2) memory:
+The following pins constitute the CMD Tx channel interface of uDMA QSPI. uDMA QSPI uses these pins to read commands from L2 memory:
 
 - cmd_req_o
 - cmd_gnt_i
@@ -1121,7 +1121,7 @@ cmd_datasize_o pin is hardcoded to value 0x10. These pins reflect the configurat
 
 Tx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Tx channel interface of uDMA QSPI. uDMA QSPI uses these pins to read data from interleaved (L2) memory:
+The following pins constitute the Tx channel interface of uDMA QSPI. uDMA QSPI uses these pins to read data from L2 memory:
 
 - data_tx_req_o
 - data_tx_gnt_i
@@ -1134,7 +1134,7 @@ These pins reflect the configuration values for the next transaction.
 
 Rx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Rx channel interface of uDMA QSPI. uDMA QSPI uses these pins to write data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA QSPI. uDMA QSPI uses these pins to write data to L2 memory:
 
 - data_rx_datasize_o
 - data_rx_o

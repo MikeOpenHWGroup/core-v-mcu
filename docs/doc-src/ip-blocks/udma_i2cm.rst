@@ -55,7 +55,7 @@ In the block diagram above, the DATA lines at the boundary of the uDMA I2C are 8
 The data from the TX DC FIFO, which is sent by uDMA Core, is first decoded by the I2C controller to determine whether it is a command or regular data (Refer to I2C controller state machine for detailed information). If it is identified as data, it is directly forwarded to the I2C bus controller.
 If it is a command, the I2C controller processes it by generating the appropriate control signals to I2C bus controller as specified by the command.
 
-uDMA I2C uses the Tx channel interface to read the data from the interleaved (L2) memory via the uDMA Core. It transmits the read data to the external device. uDMA I2C uses the Rx channel interface to store the data received from the external device in interleaved (L2) memory.
+uDMA I2C uses the Tx channel interface to read the data from L2 memory via the uDMA Core. It transmits the read data to the external device. uDMA I2C uses the Rx channel interface to store the data received from the external device in L2 memory.
 Refer to `uDMA subsystem <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_ for more information about the Tx and Rx channel functionality of uDMA Core.
 
 Dual clock FIFO
@@ -195,7 +195,7 @@ In this way we can recreate complex I2C transfer fully autonomously and without 
 Eg: Write and Read Operation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The following sequence illustrates a typical write followed by a read from an external I2C device. Commands are stored in the interleaved memory.
+The following sequence illustrates a typical write followed by a read from an external I2C device. Commands are stored in L2 memory.
 When the Tx channel is enabled, the uDMA core transfers these commands to the uDMA I2C internal Tx buffer. Upon receiving the data, the I2C controller processes these
 commands as described below:
 
@@ -491,7 +491,7 @@ Clock Enable, Rest uDMA I2C
 
 Tx Operation (Read from L2 memory)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-- Configure the uDMA I2C's TX_SADDR CSR with an interleaved(L2) memory address where the I2C configuration commands and Tx data is stored. I2C will read the data from this memory address. 
+- Configure the uDMA I2C's TX_SADDR CSR with an L2 memory address where the I2C configuration commands and Tx data is stored. I2C will read the data from this memory address. 
 - Set the uDMA I2C's TX_SIZE CSR to specify the amount of data (in bytes) to be transferred/read from the L2 memory address provided in TX_SADDR.
 - Configure uDMA I2C's TX_CFG CSR to enable the Tx channel, which allows the Tx channel to start reading data.
 - The completion of the Tx operation can be determined by reading the TX_SIZE CSR. A value of 0 indicates that there are no pending bytes remaining for transfer.
@@ -500,7 +500,7 @@ Rx Operation (Write to L2 memory)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 - To enable RX operation , the TX channel must first be configured to read the I2C configuration details from L2 memory. Refer to the above section *Tx Operation (Read from L2 memory)*
 - *Note*: After the I2C controller fetches the configuration and performs a read operation from the slave device, the received data is first stored in an internal FIFO buffer. To transfer this data to L2 memory, the Rx channel must be configured as described below:
-- Configure the uDMA I2C's RX_SADDR CSR with an interleaved(L2) memory address where the data will be written. I2C will write the data to this memory address. 
+- Configure the uDMA I2C's RX_SADDR CSR with an L2 memory address where the data will be written. I2C will write the data to this memory address. 
 - Set the uDMA I2C's RX_SIZE CSR to specify the amount of data (in bytes) to be transferred/written to the L2 memory address provided in RX_SADDR.
 - Configure uDMA I2C's RX_CFG CSR to enable the Rx channel, which allows the Rx channel to start writing the data.
 - The completion of the Rx operation can be determined by reading the RX_SIZE CSR. A value of 0 indicates that there are no pending bytes remaining for transfer.
@@ -521,7 +521,7 @@ Below is the categorization of the pins:
 
 Tx Channel Interface
 ~~~~~~~~~~~~~~~~~~~~
-The following pins constitute the Tx channel interface of uDMA I2C. These pins are used to read the data from interleaved (L2) memory:
+The following pins constitute the Tx channel interface of uDMA I2C. These pins are used to read the data from L2 memory:
 
 - ``data_tx_req_o``: Read request signal.
 - ``data_tx_gnt_i``: Read grant signal.
@@ -532,7 +532,7 @@ The following pins constitute the Tx channel interface of uDMA I2C. These pins a
 
 Rx Channel Interface
 ~~~~~~~~~~~~~~~~~~~~
-The following pins constitute the Rx channel interface of uDMA I2C. These pins are used to write the data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA I2C. These pins are used to write the data to L2 memory:
 
 - ``data_rx_datasize_o [1:0]``: Data size for Rx channel.
 - ``data_rx_o [7:0]``: Data output for Rx channel.

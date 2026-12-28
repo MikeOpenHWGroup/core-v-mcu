@@ -56,7 +56,7 @@ In the block diagram above, the DATA lines at the boundary of the uDMA camera ar
 
 When transmitting data to the uDMA Core, the unintended bytes are padded with 0x0.
 
-uDMA camera uses the Rx channel interface to store the data received from the external camera device to the interleaved (L2) memory.
+uDMA camera uses the Rx channel interface to store the data received from the external camera device to L2 memory.
 Refer to `uDMA subsystem <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_ for more information about the Rx channel functionality of uDMA Core.
 
 Pixel data is taken as input from external device through ``cam_data_i``. ``cam_hsync_i`` and ``cam_vsync_i`` indicates the horizontal and vertical sync value.
@@ -472,8 +472,8 @@ Rx Operation
 - If frame dropping is enabled by setting the ``FRAMEDROP_EN`` bit in the ``REG_CAM_CFG_GLOB`` CSR, configure the ``FRAMEDROP_VALUE`` bit of the same CSR with the value indicating the number of frames to drop.
 - Configure RX channel using ``RX_CFG CSR``. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA camera's ``RX_SADDR CSR`` with an interleaved(L2) memory address. camera will write the data to the this memory address for transmission.
-   - Configure uDMA camera's ``RX_SIZE`` CSR with the size of data that camera needs to transmit. uDMA camera will copy the transmit RX_SIZE bytes of data to RX_SADDR location of interleaved memory.
+   - Update uDMA camera's ``RX_SADDR CSR`` with an L2 memory address. camera will write the data to the this memory address for transmission.
+   - Configure uDMA camera's ``RX_SIZE`` CSR with the size of data that camera needs to transmit. uDMA camera will copy the transmit RX_SIZE bytes of data to RX_SADDR location of L2 memory.
 
 Pin Diagram
 -----------
@@ -490,7 +490,7 @@ Below is categorization of these pins:
 
 Rx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Rx channel interface of uDMA camera. uDMA camera uses these pins to write data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA camera. uDMA camera uses these pins to write data to L2 memory:
 
 - data_rx_datasize_o
 - data_rx_o
@@ -524,7 +524,7 @@ The following interfaces are used to read and write to Camera CSRs. These interf
 
 Rx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Rx channel interface of uDMA camera. uDMA camera uses these pins to write data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA camera. uDMA camera uses these pins to write data to L2 memory:
 
 - data_rx_datasize_o
 - data_rx_o

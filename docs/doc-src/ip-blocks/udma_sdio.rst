@@ -71,7 +71,7 @@ In the block diagram above, the DATA lines are 32 bits wide The DATASIZE pin is 
 - 0x1: 2-byte transfer
 - 0x2: 4-byte transfer
 
-uDMA SDIO uses the Tx channel interface to read the data from the interleaved (L2) memory via the uDMA Core. It transmits the read data to the external SDIO device. uDMA SDIO uses the Rx channel interface to store the data received from the external SDIO device to the interleaved (L2) memory.
+uDMA SDIO uses the Tx channel interface to read the data from L2 memory via the uDMA Core. It transmits the read data to the external SDIO device. uDMA SDIO uses the Rx channel interface to store the data received from the external SDIO device to L2 memory.
 Refer to `uDMA subsystem <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_ for more information about the Tx and Rx channel functionality of uDMA Core.
 
 Dual clock FIFO
@@ -709,8 +709,8 @@ Tx Operation
 
 - Configure the TX channel using the TX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA SDIO's TX_SADDR CSR with an interleaved (L2) memory address. SDIO will read the data from this memory address for transmission.
-   - Configure the uDMA SDIO's TX_SIZE CSR with the size of data that the SDIO needs to transmit. uDMA SDIO will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of interleaved memory.
+   - Update uDMA SDIO's TX_SADDR CSR with an L2 memory address. SDIO will read the data from this memory address for transmission.
+   - Configure the uDMA SDIO's TX_SIZE CSR with the size of data that the SDIO needs to transmit. uDMA SDIO will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of L2 memory.
 - Configure DATA_SETUP setup CSR to enable transmit of data from the L2 memory to the external. The Tx operation will start only after successfully command transfer. Refer to the DATA_SETUP CSR for more information.
 
 The uDMA SDIO can be configured to perform Tx operation based on the below conditions: 
@@ -728,8 +728,8 @@ Rx Operation
 
 - Configure the RX channel using the RX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA SDIO's RX_SADDR CSR with an interleaved (L2) memory address. SDIO will write the data to this memory address for transmission.
-   - Configure uDMA SDIO's RX_SIZE CSR with the size of data that SDIO needs to transmit. uDMA SDIO will copy the transmit RX_SIZE bytes of data to the RX_SADDR location of interleaved memory.
+   - Update uDMA SDIO's RX_SADDR CSR with an L2 memory address. SDIO will write the data to this memory address for transmission.
+   - Configure uDMA SDIO's RX_SIZE CSR with the size of data that SDIO needs to transmit. uDMA SDIO will copy the transmit RX_SIZE bytes of data to the RX_SADDR location of L2 memory.
 - Configure DATA_SETUP setup CSR to enable transmission of data from the external device to L2 memory. The Rx operation will start only after a successful command transfer. Refer to the DATA_SETUP CSR for more information. Refer to the DATA_SETUP CSR for more information.
 
 The uDMA SDIO can be configured to perform Tx operation based on the below conditions: 
@@ -765,7 +765,7 @@ Below is a categorization of these pins:
 Tx channel interface
 ~~~~~~~~~~~~~~~~~~~~
 
-The following pins constitute the Tx channel interface of uDMA SDIO. uDMA SDIO uses these pins to read data from interleaved (L2) memory:
+The following pins constitute the Tx channel interface of uDMA SDIO. uDMA SDIO uses these pins to read data from L2 memory:
 
 - data_tx_req_o
 - data_tx_gnt_i
@@ -779,7 +779,7 @@ Data_tx_datasize_o  pin is hardcoded to value 0x0. These pins reflect the config
 Rx channel interface
 ~~~~~~~~~~~~~~~~~~~~
 
-The following pins constitute the Rx channel interface of uDMA SDIO. uDMA SDIO uses these pins to write data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA SDIO. uDMA SDIO uses these pins to write data to L2 memory:
 
 - data_rx_datasize_o
 - data_rx_o

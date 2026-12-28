@@ -56,7 +56,7 @@ In the block diagram above, the DATA lines at the boundary of the uDMA UART are 
 
 When transmitting data to the uDMA Core, the uDMA UART pads bits [31:8] with 0x0. Conversely, during data reception from the uDMA Core, the uDMA UART discards bits [31:8], retaining only the lower 8 bits.
 
-uDMA UART uses the Tx channel interface to read the data from the interleaved (L2) memory via the uDMA Core. It transmits the read data to the external UART device. uDMA UART uses the Rx channel interface to store the data received from the external UART device to the interleaved (L2) memory.
+uDMA UART uses the Tx channel interface to read the data from L2 memory via the uDMA Core. It transmits the read data to the external UART device. uDMA UART uses the Rx channel interface to store the data received from the external UART device to L2 memory.
 Refer to `uDMA subsystem <https://github.com/openhwgroup/core-v-mcu/blob/master/docs/doc-src/udma_subsystem.rst>`_ for more information about the Tx and Rx channel functionality of uDMA Core.
 
 Dual-clock (DC) TX and RX FIFO
@@ -517,16 +517,16 @@ Tx Operation
 ^^^^^^^^^^^^
 - Configure the TX channel using the TX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA UART's TX_SADDR CSR with an interleaved (L2) memory address. UART will read the data from this memory address for transmission.
-   - Configure the uDMA UART's TX_SIZE CSR with the size of data that the UART needs to transmit. uDMA UART will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of interleaved memory.
+   - Update uDMA UART's TX_SADDR CSR with an L2 memory address. UART will read the data from this memory address for transmission.
+   - Configure the uDMA UART's TX_SIZE CSR with the size of data that the UART needs to transmit. uDMA UART will copy the transmit TX_SIZE bytes of data from the TX_SADDR location of L2 memory.
 - While Tx operation is ongoing, the TX_BUSY bit of the STATUS CSR will be set.
 
 Rx Operation
 ^^^^^^^^^^^^
 - Configure the RX channel using the RX_CFG CSR. Refer to the CSR details for detailed information.
 - For each transaction:
-   - Update uDMA UART's RX_SADDR CSR with an interleaved (L2) memory address. UART will write the data to this memory address for transmission.
-   - Configure uDMA UART's RX_SIZE CSR with the size of data that UART needs to transmit. uDMA UART will copy the transmit RX_SIZE bytes of data to the RX_SADDR location of interleaved memory.
+   - Update uDMA UART's RX_SADDR CSR with an L2 memory address. UART will write the data to this memory address for transmission.
+   - Configure uDMA UART's RX_SIZE CSR with the size of data that UART needs to transmit. uDMA UART will copy the transmit RX_SIZE bytes of data to the RX_SADDR location of L2 memory.
 - While Rx operation is ongoing, the RX_BUSY bit of the STATUS CSR will be set.
 - Upon receiving the data from the external device, uDMA UART will set the RX_DATA_VALID bit to high.
 - Received data can also be read using the RX_DATA CSR. When there is no valid data, the RX_DATA_VALID bit will be cleared.
@@ -580,7 +580,7 @@ Below is a categorization of these pins:
 
 Tx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Tx channel interface of uDMA UART. uDMA UART uses these pins to read data from interleaved (L2) memory:
+The following pins constitute the Tx channel interface of uDMA UART. uDMA UART uses these pins to read data from L2 memory:
 
 - data_tx_req_o
 - data_tx_gnt_i
@@ -593,7 +593,7 @@ Data_tx_datasize_o  pin is hardcoded to value 0x0. These pins reflect the config
 
 Rx channel interface
 ^^^^^^^^^^^^^^^^^^^^
-The following pins constitute the Rx channel interface of uDMA UART. uDMA UART uses these pins to write data to interleaved (L2) memory:
+The following pins constitute the Rx channel interface of uDMA UART. uDMA UART uses these pins to write data to L2 memory:
 
 - data_rx_datasize_o
 - data_rx_o
