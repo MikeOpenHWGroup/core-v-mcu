@@ -362,6 +362,8 @@ module udma_i2c_control
 			ST_SKIP_CMD:
 			begin
 				s_data_tx_ready	= 1'b1;
+				// The command to skip may not have arrived yet
+				if (data_tx_valid_i)
 				begin
 					NS = ST_WAIT_IN_CMD;
 				end

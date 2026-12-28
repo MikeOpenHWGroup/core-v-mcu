@@ -15,7 +15,7 @@
 # A repeat count of 0 does not skip the next command.
 --- a/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
 +++ b/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
-@@ -375,7 +375,7 @@
+@@ -377,7 +377,7 @@
  						if (data_tx_i == 'h0)
  						begin
  							s_rpt_num = 'h0;

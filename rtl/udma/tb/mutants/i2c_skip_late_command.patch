@@ -1,0 +1,25 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# After a repeat count of 0, a command that has not arrived yet is not skipped.
+--- a/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
++++ b/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
+@@ -363,7 +363,6 @@
+ 			begin
+ 				s_data_tx_ready	= 1'b1;
+ 				// The command to skip may not have arrived yet
+-				if (data_tx_valid_i)
+ 				begin
+ 					NS = ST_WAIT_IN_CMD;
+ 				end
