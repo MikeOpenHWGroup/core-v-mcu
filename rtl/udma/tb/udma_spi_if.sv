@@ -16,7 +16,7 @@
 // It logs every byte it receives, and byte n of each frame that it sends is spi_response(n).
 
 interface udma_spi_if
-  import udma_types_pkg::*;
+  import udma_tb_pkg::*;
 (
   input logic rst_n
 );

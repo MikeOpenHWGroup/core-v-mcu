@@ -22,7 +22,7 @@
 // The ctl_ tasks are a second controller on the same bus, to test arbitration.
 
 interface udma_i2c_if
-  import udma_types_pkg::*;
+  import udma_tb_pkg::*;
 (
   input logic clk,  // sampling clock, much faster than SCL
   input logic rst_n

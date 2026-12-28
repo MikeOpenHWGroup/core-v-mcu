@@ -25,9 +25,6 @@
 module udma_tb_top #(
   parameter bit Coverage = 1'b0  // the build records code coverage (make coverage)
 );
-  import udma_types_pkg::SpiDeviceCs;
-  import udma_types_pkg::L2AddrWidth;
-  import udma_types_pkg::L2Bytes;
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
 

@@ -29,13 +29,13 @@ endclass
 
 class udma_env;
   // The top level sets every interface handle here; connect_scoreboard passes them on.
-  virtual udma_tb_apb_if apb_vif;
-  virtual udma_l2_if     l2_vif;
-  virtual udma_event_if  event_vif;
-  virtual udma_uart_if   uart_vif [2];
-  virtual udma_flash_if  flash_vif [2];
-  virtual udma_spi_if    spi_vif [2];
-  virtual udma_i2c_if    i2c_vif [2];
+  virtual interface udma_tb_apb_if apb_vif;
+  virtual interface udma_l2_if     l2_vif;
+  virtual interface udma_event_if  event_vif;
+  virtual interface udma_uart_if   uart_vif [2];
+  virtual interface udma_flash_if  flash_vif [2];
+  virtual interface udma_spi_if    spi_vif [2];
+  virtual interface udma_i2c_if    i2c_vif [2];
 
   udma_scoreboard sb;
   udma_reg_model  model;

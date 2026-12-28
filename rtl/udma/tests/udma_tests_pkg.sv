@@ -15,7 +15,6 @@
 // All tests, and the factory that creates one by name.
 
 package udma_tests_pkg;
-  import udma_types_pkg::*;
   import udma_tb_pkg::*;
 
   virtual class udma_test_base;

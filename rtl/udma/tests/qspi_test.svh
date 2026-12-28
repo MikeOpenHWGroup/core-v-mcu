@@ -161,7 +161,7 @@ class qspi_test extends udma_test_base;
     word_q_t body;
     body.push_back(udma_env::qspi_data(4'hC, 1'b0, layout, n));
     env.qspi_frame(i, cfg, body, udma_env::random_bytes(n), n, layout, misalign,
-                   int'(udma_types_pkg::SpiDeviceCs));
+                   int'(SpiDeviceCs));
   endtask
 
   task erase_sector(int i, logic [31:0] cfg, logic [23:0] addr);

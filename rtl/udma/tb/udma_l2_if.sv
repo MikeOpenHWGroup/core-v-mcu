@@ -18,7 +18,7 @@
 // udma_tx_channels tracks a single outstanding response, so it needs this fixed latency.
 
 interface udma_l2_if
-  import udma_types_pkg::*;
+  import udma_tb_pkg::*;
 (
   input logic clk,
   input logic rst_n
