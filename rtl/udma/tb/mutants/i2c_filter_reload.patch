@@ -1,0 +1,27 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# After a smaller divider is set, the filter counter still runs down from the old value, so
+# the controller can miss its own START.
+--- a/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
++++ b/rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
+@@ -190,7 +190,7 @@
+         r_filter_cnt <= 'h0;
+       else if (!ena_i || sw_rst_i)
+         r_filter_cnt <= 'h0;
+-      else if (r_filter_cnt == 'h0 || r_filter_cnt > logic_14'(clk_cnt_i >> 2))
++      else if (r_filter_cnt == 'h0)
+         r_filter_cnt <= logic_14'(clk_cnt_i >> 2); //16x I2C bus frequency // FIXME ANTONIO PLEASE CHECK IF THE CASTING IS OK: RHS 16 bit LHS 14bit
+       else
+         r_filter_cnt <= r_filter_cnt -1;

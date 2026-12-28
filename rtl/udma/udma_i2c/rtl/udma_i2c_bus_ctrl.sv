@@ -190,7 +190,7 @@ module udma_i2c_bus_ctrl
         r_filter_cnt <= 'h0;
       else if (!ena_i || sw_rst_i)
         r_filter_cnt <= 'h0;
-      else if (r_filter_cnt == 'h0)
+      else if (r_filter_cnt == 'h0 || r_filter_cnt > logic_14'(clk_cnt_i >> 2))
         r_filter_cnt <= logic_14'(clk_cnt_i >> 2); //16x I2C bus frequency // FIXME ANTONIO PLEASE CHECK IF THE CASTING IS OK: RHS 16 bit LHS 14bit
       else
         r_filter_cnt <= r_filter_cnt -1;
