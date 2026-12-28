@@ -28,8 +28,8 @@ import os
 import re
 import sys
 
-# The testbench prints "[time] ERROR: ...", and the bus models "[time] ERROR <model>: ...".
-ERROR = re.compile(r"^\[[^\]]*\] ERROR(?: (\w+))?: (.*)$")
+# The testbench prints "[time] ERROR: ...".
+ERROR = re.compile(r"^\[[^\]]*\] ERROR: (.*)$")
 SIMULATOR = re.compile(r"^%(Error|Fatal)")
 HEX = re.compile(r"0x[0-9a-fA-F_]+")
 NUMBER = re.compile(r"(?<!line )\b\d+\b")  # an event line number names the line
@@ -49,8 +49,7 @@ def errors_of(path):
             line = line.rstrip("\n")
             match = ERROR.match(line)
             if match:
-                model, text = match.groups()
-                message = normalize(f"{model}: {text}" if model else text)
+                message = normalize(match.group(1))
             elif SIMULATOR.match(line):
                 message = "simulator: " + normalize(line)
             else:

@@ -26,7 +26,6 @@ interface udma_spi_if
   logic miso = 1'b0;
 
   logic [7:0]  received [$];
-  int unsigned frame_errors = 0;
 
   int unsigned bit_count = 0;  // bits received in this frame
   logic [7:0]  shift = '0;
@@ -52,8 +51,7 @@ interface udma_spi_if
   always @(negedge sclk) if (!cs_n) miso = next_bit();
 
   always @(posedge cs_n) if (rst_n && bit_count % 8 != 0) begin : deselect
-    frame_errors++;
-    $display("[%0t] ERROR SPI: frame ended after %0d bits", $realtime, bit_count);
+    tb_error($sformatf("SPI: frame ended after %0d bits", bit_count));
   end
 
 endinterface

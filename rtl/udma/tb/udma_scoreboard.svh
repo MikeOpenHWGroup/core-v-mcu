@@ -913,12 +913,7 @@ class udma_scoreboard;
         check_eq($sformatf("flash %0d contents at 0x%06h", i, a), {24'b0, data},
                  {24'b0, flash_ref[i].mem[a]});
       end
-      check_eq($sformatf("UART%0d frame errors", i), uart_vif[i].frame_errors, 0);
-      check_eq($sformatf("SPI device %0d frame errors", i), spi_vif[i].frame_errors, 0);
-      check_eq($sformatf("I2C%0d SDA setup time errors", i), i2c_vif[i].setup_errors, 0);
-      check_eq($sformatf("I2C%0d SCL high time errors", i), i2c_vif[i].scl_high_errors, 0);
     end
-    check_eq("L2 protocol errors", l2_vif.protocol_errors, 0);
     tb_info($sformatf("traffic: %0d bytes written to L2, %0d bytes of L2 reads", bytes_to_l2,
                       bytes_from_l2));
   endtask

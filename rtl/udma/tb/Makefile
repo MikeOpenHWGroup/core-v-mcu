@@ -24,6 +24,8 @@ TEST      ?= csr_test
 SEED      ?= 1
 FAULT     ?= none
 WAVES     ?= 0
+# Empty: the test decides.
+MAX_ERRORS ?=
 BAUD      ?= 115200
 FORMAT    ?= 8N1
 # Verilator compile threads: half the CPUs, and at least 1.
@@ -159,7 +161,8 @@ $(SIM) $(COV_SIM): $(SRCS) $(TB_DIR)/Makefile
 # $(filter 1,$(WAVES)) is empty unless WAVES=1, so $(if ...) adds +WAVES only then.
 test: $(SIM) | check-solver
 	@$(call run_sim,$(TEST),$(SEED),$(FAULT),$(BUILD)/$(TEST).$(SEED).log,\
-	  $(call baud_args,$(BAUD)_$(FORMAT)) $(if $(filter 1,$(WAVES)),+WAVES=$(BUILD)/$(TEST).$(SEED).fst)); \
+	  $(call baud_args,$(BAUD)_$(FORMAT)) $(addprefix +MAX_ERRORS=,$(MAX_ERRORS)) \
+	  $(if $(filter 1,$(WAVES)),+WAVES=$(BUILD)/$(TEST).$(SEED).fst)); \
 	cat $(BUILD)/$(TEST).$(SEED).log; \
 	exit $$status
 

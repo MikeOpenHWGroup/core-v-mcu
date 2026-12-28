@@ -16,6 +16,8 @@
 // The scoreboard keeps the frame format in step with the DUT's UART_SETUP register.
 
 interface udma_uart_if;
+  import udma_tb_pkg::tb_error;
+
   logic dut_tx;         // DUT to testbench
   logic dut_rx = 1'b1;  // testbench to DUT
 
@@ -26,18 +28,17 @@ interface udma_uart_if;
   bit          two_stop = 1'b0;
   bit          tx_enabled = 1'b0;
 
-  logic [7:0]  received [$];      // characters decoded from the DUT
-  int unsigned frame_errors = 0;  // bad start, parity or stop bits
+  logic [7:0]  received [$];     // characters decoded from the DUT
 
-  bit          fault_rx = 1'b0;   // fault injection: corrupt characters sent to the DUT
+  bit          fault_rx = 1'b0;  // fault injection: corrupt characters sent to the DUT
 
   // Characters that the DUT dropped because its RX FIFO was full. udma_tb_top counts them from the
   // DUT's overflow flag.
   int unsigned overflows = 0;
 
+  // Bad start, parity or stop bits
   function automatic void frame_error(string msg);
-    frame_errors++;
-    $display("[%0t] ERROR UART: %s", $realtime, msg);
+    tb_error({"UART: ", msg});
   endfunction
 
   // Send one character. Parity is even; bad_parity inverts it.

@@ -201,14 +201,17 @@ package udma_tb_pkg;
   // --------------------------------------------------------------------------------------------
   int unsigned error_count = 0;
   int unsigned check_count = 0;
+  event        error_reported;  // udma_env ends the simulation after too many of these
 
   string       known_issue_text [string];   // the known-issues list
   int unsigned known_issue_hits [string];   // mismatches seen
   int unsigned known_issue_clean [string];  // checks that unexpectedly passed
 
+  // Every error must be reported here, in the bus models too, so that it counts.
   function automatic void tb_error(string msg);
     error_count++;
-    if (error_count <= 50) $display("[%0t] ERROR: %s", $realtime, msg);
+    $display("[%0t] ERROR: %s", $realtime, msg);
+    ->error_reported;
   endfunction
 
   // Errors from the checks inside the DUT. Until the reset sequence is over, the random power-up

@@ -12,12 +12,14 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.5
 //
-// Testbench top level: DUT, clocks, reset, link partners, watchdog and test selection.
+// Testbench top level: DUT, clocks, reset, link partners and test selection.
 //
 // Plusargs: +TEST=<name>   test to run
 //           +WAVES=<file>  write FST waveforms to <file>, in a build with --trace-fst
 //           +TRACE         print register writes and L2 accesses
 //           +FAULT=<name>  inject a fault, which the checkers must catch (see set_fault)
+//           +MAX_ERRORS=<n>  end the simulation after <n> errors, or never if 0; the default is
+//                          max_errors in udma_env, which a test can change
 
 `include "pulp_soc_defines.svh"
 `include "pulp_peripheral_defines.svh"
@@ -27,8 +29,6 @@ module udma_tb_top #(
 );
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;
-
-  localparam realtime SimTimeout = 2s;
 
   // Unrelated clocks. The periods are randomized before the clocks start.
   realtime sys_period = 10ns;
@@ -274,6 +274,10 @@ module udma_tb_top #(
     if (test_name == "i2c_bus_test") begin
       periph_period = $urandom_range(126400, 125200) * 1ps;
     end
+    env.test_name = test_name;
+    fork
+      env.watch_limits();
+    join_none
     init_known_issues();
     tb_info($sformatf("test %s, fault %s, sys clock %0.3f ns, periph clock %0.3f ns", test_name,
                       fault_name, sys_period / 1ns, periph_period / 1ns));
@@ -303,8 +307,7 @@ module udma_tb_top #(
       tb_info($sformatf("L2 allocator restarts: %0d, highest address 0x%05h of 0x%05h",
                         env.alloc_wraps, env.alloc_high, env.TopRegion));
     end
-    report(test_name);
-    $finish;
+    env.terminate("the test has finished");
   end
 
   initial begin : waves
@@ -317,13 +320,6 @@ module udma_tb_top #(
     else begin
       $display("Waves not dumped.");
     end
-  end
-
-  initial begin : watchdog
-    #(SimTimeout);
-    tb_error("simulation timeout");
-    report("watchdog");
-    $finish;
   end
 
 endmodule

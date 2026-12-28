@@ -56,9 +56,6 @@ interface udma_l2_if
   bit fault_rdata = 1'b0;  // corrupt data returned to the DUT
   bit fault_wdata = 1'b0;  // corrupt data written by the DUT
 
-  // Protocol errors are counted here and collected by the scoreboard.
-  int unsigned protocol_errors = 0;
-
   assign ro_gnt = ro_req & allow_ro;
   assign wo_gnt = wo_req & allow_wo;
 
@@ -74,8 +71,7 @@ interface udma_l2_if
   endfunction
 
   function automatic void protocol_error(string msg);
-    protocol_errors++;
-    $display("[%0t] ERROR L2: %s", $realtime, msg);
+    tb_error({"L2: ", msg});
   endfunction
 
   always @(posedge clk) begin : memory

@@ -71,10 +71,8 @@ interface udma_i2c_if
   logic        sda_next = 1'b0;
   int unsigned hold_cnt = 0;
   realtime     sda_changed = 0;
-  int unsigned setup_errors = 0;
   bit          dut_in_reset = 1'b0;  // a soft reset releases SCL and SDA at the same time
   realtime     scl_rose = 0;
-  int unsigned scl_high_errors = 0;
   int unsigned stretch_cnt = 0;
   int unsigned stretches = 0;     // how many times the target has stretched the clock
   int unsigned stretch_bit = 0;   // the bit that the last one delayed: 0 to 7, or 8 for acknowledge
@@ -177,14 +175,11 @@ interface udma_i2c_if
 
     if (sda != sda_q) sda_changed = $realtime;
     if (bus_busy && !dut_in_reset && !scl_q && scl && $realtime - sda_changed < MinSetup) begin
-      setup_errors++;
-      $display("[%0t] ERROR I2C: SDA changed only %0t before SCL rose", $realtime,
-               $realtime - sda_changed);
+      tb_error($sformatf("I2C: SDA changed only %0t before SCL rose", $realtime - sda_changed));
     end
     if (!scl_q && scl) scl_rose = $realtime;
     if (bus_busy && scl_q && !scl && $realtime - scl_rose < min_scl_high) begin
-      scl_high_errors++;
-      $display("[%0t] ERROR I2C: SCL was high for only %0t", $realtime, $realtime - scl_rose);
+      tb_error($sformatf("I2C: SCL was high for only %0t", $realtime - scl_rose));
     end
 
     if (scl_q && scl && sda_q && !sda) begin  // START

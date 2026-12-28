@@ -49,6 +49,13 @@ class udma_env;
   int unsigned         alloc_wraps = 0;
   l2_addr_t            alloc_high  = FirstBuffer;  // the highest next_buffer reached
 
+  // When to give up on the test. A test can change these at the start of run().
+  int unsigned max_errors = 5;   // 0 for no limit
+  realtime     max_time   = 2s;  // simulated time since the start of the simulation
+
+  string    test_name = "none";  // for the report
+  local bit terminated = 1'b0;
+
   function new();
     sb       = new();
     model    = new();
@@ -65,6 +72,40 @@ class udma_env;
     sb.spi_vif   = spi_vif;
     sb.i2c_vif   = i2c_vif;
   endfunction
+
+  // ------------------------------------------------------------------------------------------
+  // End of the simulation
+  // ------------------------------------------------------------------------------------------
+  // The only way to end the simulation: when the test has finished, after too many errors, or
+  // after too much time. If two of these happen at once, the first one counts.
+  task terminate(string reason);
+    if (terminated) return;
+    terminated = 1'b1;
+    tb_info({"end of simulation: ", reason});
+    report(test_name);
+    $finish;
+  endtask
+
+  // End the simulation at the error limit or the time limit. Runs from the start of the
+  // simulation until its end. +MAX_ERRORS=<n> replaces max_errors, whatever the test sets.
+  task watch_limits();
+    fork
+      forever begin
+        int unsigned limit;
+        @(error_reported);
+        if (!$value$plusargs("MAX_ERRORS=%d", limit)) limit = max_errors;
+        if (limit != 0 && error_count >= limit) begin
+          terminate($sformatf("the limit of %0d errors was reached", limit));
+        end
+      end
+      begin
+        // In short steps, so that a change to max_time takes effect
+        while ($realtime < max_time) #(1ms);
+        tb_error("simulation timeout");
+        terminate("the time limit was reached");
+      end
+    join
+  endtask
 
   // ------------------------------------------------------------------------------------------
   // Register access

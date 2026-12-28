@@ -53,6 +53,7 @@ These variables can be set on the command line:
 | `SEED` | `1` | The seed that `make test` uses |
 | `BAUD`, `FORMAT` | `115200`, `8N1` | The combination that `make test TEST=uart_baud_test` runs. `FORMAT` is `8N1`, `8N2`, `8E1` or `8E2`: 8 data bits, no or even parity, and 1 or 2 stop bits |
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
+| `MAX_ERRORS` | set by the test | `make test` ends the simulation after this many errors, or never if `0` |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
 | `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
 | `RANDOM_SEEDS` | `1 2 3 4 5 6 7 8` | The seeds of `random_test` in those targets |
@@ -186,6 +187,27 @@ Tests only start activity. The scoreboard predicts the result and does the check
 - At the end of a test, nothing may be left over, and the flash contents must match.
 
 Tests directly check only register values, such as the UART's `DATA` register.
+
+### How a simulation ends
+
+`udma_env::terminate` is the only place that calls `$finish`.
+It prints the reason, then the report with `TEST_PASS` or `TEST_FAIL`. It is called when:
+
+- the test has finished, and so have the checks at the end of the test
+- `max_errors` errors have been reported. The default is 5
+- the simulated time reaches `max_time`. The default is 2 s, and this counts as an error
+
+A test can change either limit at the start of its `run` task, for example:
+
+```systemverilog
+env.max_errors = 20;
+```
+
+After an early end, the checks at the end of the test do not run,
+because they would mostly report what the test had no time to finish.
+To see every error of a failing run, use `make test TEST=<name> SEED=<n> MAX_ERRORS=0`.
+
+Report every error with `tb_error`, in the bus models too, so that it counts towards the limit.
 
 ### L2 buffers
 
