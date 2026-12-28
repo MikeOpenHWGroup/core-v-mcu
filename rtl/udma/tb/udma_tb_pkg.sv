@@ -153,6 +153,9 @@ package udma_tb_pkg;
     I2cWr = 4'h8, I2cWait = 4'hA, I2cRpt = 4'hC, I2cCfg = 4'hE
   } i2c_cmd_e;
 
+  // What becomes of the DUT when another controller sends a START at the same time
+  typedef enum {ArbWon, ArbLostInAddress, ArbLostInData} i2c_arbitration_e;
+
   // --------------------------------------------------------------------------------------------
   // Reporting
   // --------------------------------------------------------------------------------------------

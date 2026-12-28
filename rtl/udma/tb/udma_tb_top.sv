@@ -267,11 +267,15 @@ module udma_tb_top #(
     if (!$value$plusargs("FAULT=%s", fault_name)) fault_name = "none";
     sys_period    = $urandom_range(12000, 8000) * 1ps;
     periph_period = $urandom_range(25000, 9000) * 1ps;
-    // The UART tests use 50 MHz and 5 MHz, within 0.5%, as software does. The small spread makes
-    // the clocks drift against each other. The other tests share the clock with QSPI and I2C.
-    if (test_name inside {"uart_test", "uart_baud_test"}) begin
+    // These tests use 50 MHz and 5 MHz, within 0.5%, as software does. The small spread makes the
+    // clocks drift against each other. The other tests share faster clocks with the QSPI.
+    if (test_name inside {"uart_test", "uart_baud_test", "i2c_bus_test"}) begin
       sys_period    = $urandom_range(20100, 19900) * 1ps;
       periph_period = $urandom_range(201000, 199000) * 1ps;
+    end
+    // Just under 8 MHz, so that 400 kHz needs the smallest divider that the manual allows
+    if (test_name == "i2c_bus_test") begin
+      periph_period = $urandom_range(126400, 125200) * 1ps;
     end
     init_known_issues();
     tb_info($sformatf("test %s, fault %s, sys clock %0.3f ns, periph clock %0.3f ns", test_name,
@@ -280,6 +284,7 @@ module udma_tb_top #(
     env.apb_vif          = apb_if;
     env.l2_vif           = l2_if;
     env.event_vif        = event_if;
+    env.sb.sys_period    = sys_period;
     env.sb.periph_period = periph_period;
     if ($test$plusargs("TRACE")) env.sb.trace = 1'b1;
     for (int a = 0; a < L2Bytes; a++) l2_if.mem.data[a] = 8'($urandom);

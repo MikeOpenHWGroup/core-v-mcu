@@ -176,7 +176,8 @@ class udma_scoreboard;
   virtual udma_flash_if flash_vif [2];
   virtual udma_spi_if   spi_vif [2];
 
-  realtime periph_period = 0;  // set by udma_tb_top
+  realtime sys_period = 0;     // both set by udma_tb_top
+  realtime periph_period = 0;
 
   // When set, channel traffic is not predicted. Used by csr_test, which starts channels only to
   // read back their registers.
@@ -206,6 +207,15 @@ class udma_scoreboard;
   bit                     qspi_to_spi [2];    // the frame is for the SPI device, not the flash
   byte_q_t                spi_expected [2];   // bytes the SPI device should receive
   bit                     i2c_started [2];    // predicted bus state
+  bit                     i2c_in_reset [2];   // SETUP.RESET is set
+  // The bus did not do what was expected. The rest of its activity is ignored until
+  // udma_env::i2c_recover, so that one failure gives one error.
+  bit                     i2c_failed [2];
+  int unsigned            i2c_stretches_seen [2];
+  // Command decoder. A command can be split between two TX transfers, so its state is kept.
+  i2c_cmd_e               i2c_op [2];         // the command that the next bytes belong to
+  int unsigned            i2c_op_bytes [2];   // how many more bytes belong to it
+  int unsigned            i2c_repeats [2];    // for the next read or write
 
   udma_coverage cov;
 
@@ -237,7 +247,10 @@ class udma_scoreboard;
       flash_ref[i] = new();
       qspi_selected[i] = 1'b0;
       qspi_to_spi[i]   = 1'b0;
-      i2c_started[i]   = 1'b0;
+      reset_i2c(i);
+      i2c_in_reset[i] = 1'b0;
+      i2c_failed[i]   = 1'b0;
+      i2c_stretches_seen[i] = 0;
     end
     foreach (expected_events[i]) begin
       expected_events[i] = 0;
@@ -379,6 +392,13 @@ class udma_scoreboard;
     foreach (channels[i]) begin
       if (channels[i].is_rx && channels[i].busy() && channels[i].pending[0].addr == addr) begin
         bytes_to_l2++;
+        // The buffer of a read that a soft reset aborts may hold anything.
+        for (int k = 0; k < 2; k++) begin
+          if (channels[i] == i2c_rx[k] && i2c_in_reset[k]) begin
+            channels[i].advance(1);
+            return;
+          end
+        end
         if (channels[i].rx_expected.size() == 0) begin
           tb_error($sformatf("%s wrote 0x%02h, but no data was expected", channels[i].name, data));
         end else begin
@@ -425,20 +445,30 @@ class udma_scoreboard;
       while (i2c_vif[i].observed.size() != 0) begin
         bus_item_t item;
         item = i2c_vif[i].observed.pop_front();
-        on_i2c_item(i, item);
+        if (!i2c_in_reset[i] && !i2c_failed[i]) on_i2c_item(i, item);
+      end
+      if (i2c_stretches_seen[i] != i2c_vif[i].stretches) begin
+        i2c_stretches_seen[i] = i2c_vif[i].stretches;
+        cov.cg_i2c_stretch.sample(i2c_vif[i].stretch_bit);
       end
     end
   endfunction
 
   function void on_i2c_item(int i, bus_item_t got);
     bus_item_t exp;
+    check_count++;
     if (i2c_expected[i].size() == 0) begin
-      tb_error($sformatf("I2C%0d: unexpected bus activity (%s)", i, got.kind.name()));
+      tb_error($sformatf("I2C%0d: unexpected %s on the bus", i, got.kind.name()));
+      i2c_failed[i] = 1'b1;
       return;
     end
     exp = i2c_expected[i].pop_front();
-    check_eq($sformatf("I2C%0d bus item kind", i), {30'b0, got.kind}, {30'b0, exp.kind});
-    if (got.kind != exp.kind) return;
+    if (got.kind != exp.kind) begin
+      tb_error($sformatf("I2C%0d: %s on the bus, expected %s", i, got.kind.name(),
+                         exp.kind.name()));
+      i2c_failed[i] = 1'b1;
+      return;
+    end
     if (got.kind == BusWrite) begin
       cov.cg_i2c_ack.sample(got.nack);
       check_eq($sformatf("I2C%0d written byte", i), {24'b0, got.data}, {24'b0, exp.data});
@@ -489,7 +519,14 @@ class udma_scoreboard;
     end else if (id < IdSdio) begin
       int i;
       i = int'(id - IdI2c);
-      if (offset == I2cSetup && data[0]) cov.cg_i2c_reset.sample(i2c_expected[i].size() != 0);
+      if (offset == I2cSetup) begin
+        if (data[0]) begin
+          cov.cg_i2c_reset.sample(i2c_expected[i].size() != 0);
+          reset_i2c(i);
+        end
+        i2c_in_reset[i] = data[0];
+        i2c_vif[i].dut_in_reset = data[0];
+      end
       if (offset == RxCfg && data[4]) start_channel(i2c_rx[i], ChI2cRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) begin
         start_channel(i2c_tx[i], ChI2cTx, i, slot, TxSaddr);
@@ -609,48 +646,81 @@ class udma_scoreboard;
 
   // Decode an I2C command buffer into the expected bus activity.
   function void predict_i2c(int i, int unsigned slot);
-    byte_q_t     q;
-    int unsigned p, repeats;
-    q       = read_buffer(slot, TxSaddr);
-    cov.i2c_commands(i, q, i2c_started[i]);
-    p       = 0;
-    repeats = 1;
-    while (p < q.size()) begin
-      i2c_cmd_e op;
-      op = i2c_cmd_e'(q[p][7:4]);
-      p++;
-      // p now points at the bytes that follow the command, if it has any
-      case (op)
-        I2cStart: begin
-          expect_i2c(i, BusStart, 8'h00, 1'b0);
-          // The status event fires when the bus becomes busy, so not for a repeated START.
-          if (!i2c_started[i]) expected_events[event_line(IdI2c + i, EvI2cBusBusy)]++;
-          i2c_started[i] = 1'b1;
-        end
-        I2cStop: begin
-          expect_i2c(i, BusStop, 8'h00, 1'b0);
-          i2c_started[i] = 1'b0;
-        end
-        I2cRdAck, I2cRdNack: begin
-          repeat (repeats) expect_i2c(i, BusRead, 8'h00, op == I2cRdNack);
-          repeats = 1;
-        end
-        I2cWr: begin
-          repeat (repeats) begin
-            if (p < q.size()) expect_i2c(i, BusWrite, q[p], 1'b0);
-            p++;
-          end
-          repeats = 1;
-        end
-        I2cWait: p++;  // cycle count
-        I2cRpt: begin
-          repeats = int'(q[p]);
-          p++;
-        end
-        I2cCfg: p += 2;  // clock divider, two bytes
-        default: tb_error($sformatf("I2C%0d: command 0x%0h is not modelled", i, op));
-      endcase
+    byte_q_t q;
+    q = read_buffer(slot, TxSaddr);
+    foreach (q[p]) begin
+      if (i2c_op_bytes[i] == 0) predict_i2c_command(i, i2c_cmd_e'(q[p][7:4]));
+      else predict_i2c_operand(i, q[p]);
     end
+  endfunction
+
+  function void predict_i2c_command(int i, i2c_cmd_e op);
+    i2c_op[i] = op;
+    cov.i2c_command(i, op, i2c_repeats[i], i2c_started[i]);
+    case (op)
+      I2cStart: begin
+        expect_i2c(i, BusStart, 8'h00, 1'b0);
+        // The status event fires when the bus becomes busy, so not for a repeated START.
+        if (!i2c_started[i]) expected_events[event_line(IdI2c + i, EvI2cBusBusy)]++;
+        i2c_started[i] = 1'b1;
+      end
+      I2cStop: begin
+        expect_i2c(i, BusStop, 8'h00, 1'b0);
+        i2c_started[i] = 1'b0;
+      end
+      I2cRdAck, I2cRdNack: begin
+        repeat (i2c_repeats[i]) expect_i2c(i, BusRead, 8'h00, op == I2cRdNack);
+        i2c_repeats[i] = 1;
+      end
+      I2cWr: begin
+        i2c_op_bytes[i] = i2c_repeats[i];
+        i2c_repeats[i]  = 1;
+      end
+      I2cWait, I2cRpt: i2c_op_bytes[i] = 1;  // a count
+      I2cCfg: i2c_op_bytes[i] = 2;           // the clock divider
+      default: tb_error($sformatf("I2C%0d: command 0x%0h is not modelled", i, op));
+    endcase
+  endfunction
+
+  function void predict_i2c_operand(int i, logic [7:0] data);
+    i2c_op_bytes[i]--;
+    cov.i2c_operand(i, i2c_op[i], data);
+    case (i2c_op[i])
+      I2cWr: expect_i2c(i, BusWrite, data, 1'b0);
+      I2cRpt: i2c_repeats[i] = 32'(data);
+      default: ;
+    endcase
+  endfunction
+
+  // A soft reset aborts the transfer, and the controller discards the commands that it still gets.
+  function void reset_i2c(int i);
+    i2c_expected[i].delete();
+    i2c_started[i]  = 1'b0;
+    i2c_op_bytes[i] = 0;
+    i2c_repeats[i]  = 1;
+  endfunction
+
+  // Start again after a failure that has been reported.
+  function void recover_i2c(int i);
+    int unsigned first;
+    reset_i2c(i);
+    i2c_rx[i].rx_expected.delete();
+    i2c_rx[i].pending.delete();
+    first = event_line(IdI2c + i, EvI2cRxDone);
+    for (int unsigned line = first; line < first + 4; line++) begin
+      expected_events[line] = actual_events[line];
+    end
+    i2c_failed[i] = 1'b0;
+  endfunction
+
+  // The DUT will lose arbitration in the transfer that was just started, to a controller that
+  // sends one write transfer with these bytes. Only that transfer is then seen on the bus.
+  function void expect_i2c_arbitration_loss(int i, byte_q_t winner);
+    reset_i2c(i);
+    expect_i2c(i, BusStart, 8'h00, 1'b0);
+    foreach (winner[k]) expect_i2c(i, BusWrite, winner[k], 1'b0);
+    expect_i2c(i, BusStop, 8'h00, 1'b0);
+    expected_events[event_line(IdI2c + i, EvI2cBusBusy)]++;
   endfunction
 
   // Queue the TX buffer as the 32-bit beats that the QSPI receives.
@@ -846,6 +916,7 @@ class udma_scoreboard;
       check_eq($sformatf("UART%0d frame errors", i), uart_vif[i].frame_errors, 0);
       check_eq($sformatf("SPI device %0d frame errors", i), spi_vif[i].frame_errors, 0);
       check_eq($sformatf("I2C%0d SDA setup time errors", i), i2c_vif[i].setup_errors, 0);
+      check_eq($sformatf("I2C%0d SCL high time errors", i), i2c_vif[i].scl_high_errors, 0);
     end
     check_eq("L2 protocol errors", l2_vif.protocol_errors, 0);
     tb_info($sformatf("traffic: %0d bytes written to L2, %0d bytes of L2 reads", bytes_to_l2,

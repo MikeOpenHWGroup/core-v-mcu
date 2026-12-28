@@ -29,7 +29,7 @@ FORMAT    ?= 8N1
 # Verilator compile threads: half the CPUs, and at least 1.
 JOBS      ?= $(shell n=$$(nproc); echo $$(( n > 1 ? n / 2 : 1 )))
 
-TESTS        := csr_test uart_test qspi_test i2c_test concurrent_test
+TESTS        := csr_test uart_test qspi_test i2c_test i2c_bus_test concurrent_test
 CI_SEEDS     ?= 1 2 3
 RANDOM_SEEDS ?= 1 2 3 4 5 6 7 8
 

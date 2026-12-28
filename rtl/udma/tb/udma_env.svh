@@ -300,32 +300,89 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // I2C
   // ------------------------------------------------------------------------------------------
-  // The list has stalled if no expected bus item is seen for StallCycles, which is 10 ms. One byte
-  // takes about 40 peripheral clock cycles per unit of the divider, at most 25 ns each, so this
-  // allows a divider of up to about 10000.
-  localparam int unsigned StallCycles = 1000000;
-
+  // Have I2C controller i carry out a list of commands, and wait until it has finished.
+  //   cmds      the command bytes, such as START, WR and STOP, which are placed in L2
+  //   rx_bytes  how many bytes the commands read from the bus, 0 for none
+  //   misalign  offset of the L2 buffers from a word boundary, 0 to 3
+  // If the controller hangs, this reports an error and resets the controller.
   task i2c_run(int i, byte_q_t cmds, int unsigned rx_bytes, int unsigned misalign);
-    int unsigned slot, n, left;
+    bit unused_ok;
+    i2c_try(i, cmds, rx_bytes, misalign, unused_ok);
+  endtask
+
+  // The same as i2c_run, for a caller that needs to know whether it worked: ok is 0 if the
+  // controller hung or did something unexpected on the bus. The error is already reported.
+  task i2c_try(int i, byte_q_t cmds, int unsigned rx_bytes, int unsigned misalign, output bit ok);
+    // The controller has hung if the bus is silent for this long before the commands are finished.
+    // The longest correct silence is 2.6 ms: I2C_CMD_WAIT with its maximum count, at 100 kHz.
+    localparam realtime I2cHangTime = 5ms;
+    int unsigned slot, left;
+    realtime     last_item;
+    ok   = 1'b1;
     slot = IdI2c + i + 1;
+    if (sb.i2c_failed[i]) i2c_recover(i);
     if (rx_bytes != 0) begin
       start_channel(slot, RxSaddr, alloc(rx_bytes, misalign), rx_bytes, 0);
     end
     start_channel(slot, TxSaddr, store(cmds, misalign), cmds.size(), 0);
     @(posedge apb_vif.clk);
-    n    = 0;
-    left = sb.i2c_expected[i].size();
-    while (sb.i2c_expected[i].size() != 0 && n < StallCycles) begin
+    last_item = $realtime;
+    left      = sb.i2c_expected[i].size();
+    while (sb.i2c_expected[i].size() != 0 && !sb.i2c_failed[i] &&
+           $realtime - last_item < I2cHangTime) begin
       @(posedge apb_vif.clk);
-      n++;
       if (sb.i2c_expected[i].size() != left) begin
-        left = sb.i2c_expected[i].size();
-        n    = 0;
+        left      = sb.i2c_expected[i].size();
+        last_item = $realtime;
       end
     end
-    if (sb.i2c_expected[i].size() != 0) tb_error($sformatf("I2C%0d: command list stalled", i));
+    if (sb.i2c_expected[i].size() != 0 && !sb.i2c_failed[i]) begin
+      tb_error($sformatf("I2C%0d: the controller has hung", i));
+      sb.i2c_failed[i] = 1'b1;
+    end
+    if (sb.i2c_failed[i]) begin
+      i2c_recover(i);
+      ok = 1'b0;
+      return;
+    end
     if (rx_bytes != 0) wait_channel(sb.i2c_rx[i], 20000);
     wait_cycles(200);
+  endtask
+
+  // The divider for an SCL rate of at most hz. Each bit has four phases of divider + 1 peripheral
+  // clock cycles.
+  function int unsigned i2c_divider(real hz);
+    return int'($ceil((1s / sb.periph_period) / (4.0 * hz))) - 1;
+  endfunction
+
+  // The target stretches the clock after percent of the falling edges, for up to max_time.
+  function void i2c_stretch(int i, int unsigned percent, realtime max_time);
+    i2c_vif[i].stretch_max     = int'(max_time / sb.sys_period);
+    i2c_vif[i].stretch_percent = percent;
+  endfunction
+
+  // Abort any transfer with a soft reset. The reset is held until the TX channel has delivered the
+  // rest of the command list, which the controller discards.
+  task i2c_soft_reset(int i);
+    write_reg(IdI2c + i + 1, I2cSetup, 32'h1);
+    wait_channel(sb.i2c_tx[i], 20000);
+    #(50 * sb.periph_period);
+    write_reg(IdI2c + i + 1, I2cSetup, 32'h0);
+    #(10 * sb.periph_period);
+  endtask
+
+  // After a failure, give the next command list a fresh start. The soft reset uses up the commands
+  // that are left, and the peripheral reset empties the FIFOs. The model restarts as well, or it
+  // could hold SDA low.
+  task i2c_recover(int i);
+    i2c_soft_reset(i);
+    write_reg(IdI2c + i + 1, RxCfg, 32'h60);  // clear the RX channel: see I2C_CLR_BIT
+    i2c_vif[i].restart();
+    write_reg(0, CtrlRst, 32'h1 << (IdI2c + i));
+    wait_cycles(50);
+    write_reg(0, CtrlRst, 32'h0);
+    wait_cycles(50);
+    sb.recover_i2c(i);
   endtask
 
   static function byte_q_t i2c_config(int unsigned div);
@@ -336,14 +393,28 @@ class udma_env;
     return q;
   endfunction
 
-  // START, address, pointer, data, STOP
-  static function byte_q_t i2c_write_cmds(int unsigned div, logic [6:0] dev, logic [7:0] ptr,
-                                          byte_q_t data);
+  // START and the address of a write, for a device with a 7-bit or a 10-bit address
+  static function byte_q_t i2c_address_cmds(logic [9:0] dev, bit ten_bit);
     byte_q_t q;
-    q = i2c_config(div);
     q.push_back(8'h00);
     q.push_back(8'h80);
-    q.push_back({dev, 1'b0});
+    if (ten_bit) begin
+      q.push_back({5'b11110, dev[9:8], 1'b0});
+      q.push_back(8'h80);
+      q.push_back(dev[7:0]);
+    end else begin
+      q.push_back({dev[6:0], 1'b0});
+    end
+    return q;
+  endfunction
+
+  // START, address, pointer, data, STOP
+  static function byte_q_t i2c_write_cmds(int unsigned div, logic [9:0] dev, logic [7:0] ptr,
+                                          byte_q_t data, bit ten_bit = 1'b0);
+    byte_q_t q, address;
+    q       = i2c_config(div);
+    address = i2c_address_cmds(dev, ten_bit);
+    foreach (address[k]) q.push_back(address[k]);
     q.push_back(8'hC0);  // repeat the write for the pointer and all data bytes
     q.push_back(8'(data.size() + 1));
     q.push_back(8'h80);
@@ -354,18 +425,18 @@ class udma_env;
   endfunction
 
   // START, address, pointer, repeated START, address, n reads, STOP
-  static function byte_q_t i2c_read_cmds(int unsigned div, logic [6:0] dev, logic [7:0] ptr,
-                                         int unsigned n);
-    byte_q_t q;
-    q = i2c_config(div);
-    q.push_back(8'h00);
-    q.push_back(8'h80);
-    q.push_back({dev, 1'b0});
+  // A 10-bit address is sent in full only before the pointer.
+  static function byte_q_t i2c_read_cmds(int unsigned div, logic [9:0] dev, logic [7:0] ptr,
+                                         int unsigned n, bit ten_bit = 1'b0);
+    byte_q_t q, address;
+    q       = i2c_config(div);
+    address = i2c_address_cmds(dev, ten_bit);
+    foreach (address[k]) q.push_back(address[k]);
     q.push_back(8'h80);
     q.push_back(ptr);
     q.push_back(8'h00);
     q.push_back(8'h80);
-    q.push_back({dev, 1'b1});
+    q.push_back(ten_bit ? {5'b11110, dev[9:8], 1'b1} : {dev[6:0], 1'b1});
     if (n > 1) begin
       q.push_back(8'hC0);
       q.push_back(8'(n - 1));

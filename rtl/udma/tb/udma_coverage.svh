@@ -275,7 +275,8 @@ class udma_coverage;
 
   covergroup cg_i2c_cfg with function sample(int unsigned divider);
     cp_div: coverpoint divider {
-      bins to_15 = {[0:15]}; bins to_255 = {[16:255]}; bins over_8_bits = {[256:65535]};
+      bins min = {4}; bins to_15 = {[5:15]}; bins to_255 = {[16:255]};
+      bins over_8_bits = {[256:65535]};
     }
   endgroup
 
@@ -302,6 +303,23 @@ class udma_coverage;
   covergroup cg_i2c_reset with function sample(bit during_transfer);
     cp_when: coverpoint during_transfer {bins idle = {0}; bins during_transfer = {1};}
   endgroup
+
+  // The bit before which the target stretched the clock
+  covergroup cg_i2c_stretch with function sample(int unsigned bit_no);
+    cp_bit: coverpoint bit_no {
+      bins first = {0}; bins later = {[1:7]}; bins acknowledge = {8};
+    }
+  endgroup
+
+  // Another controller sent a START together with the DUT.
+  covergroup cg_i2c_arbitration with function sample(i2c_arbitration_e result);
+    cp_result: coverpoint result;
+  endgroup
+
+  local bit          i2c_has_repeat [2] = '{1'b0, 1'b0};  // the last command was a repeat
+  local bit          i2c_is_address [2] = '{1'b0, 1'b0};  // the next byte written is an address
+  local int unsigned i2c_operand_no [2] = '{0, 0};
+  local logic [7:0]  i2c_last_operand [2] = '{8'h0, 8'h0};
 
   function new();
     cg_transfer      = new();
@@ -333,6 +351,8 @@ class udma_coverage;
     cg_i2c_ack       = new();
     cg_i2c_status    = new();
     cg_i2c_reset     = new();
+    cg_i2c_stretch   = new();
+    cg_i2c_arbitration = new();
   endfunction
 
   function void transfer(channel_e channel, int i, l2_addr_t addr, int unsigned size,
@@ -366,50 +386,33 @@ class udma_coverage;
     endcase
   endfunction
 
-  // Decode an I2C command buffer. started is the bus state before it.
-  function void i2c_commands(int i, byte_q_t q, bit started);
-    int unsigned p, repeats;
-    bit          is_address, has_repeat;
-    i2c_cmd_e    op;
-    p          = 0;
-    repeats    = 1;
-    has_repeat = 1'b0;
-    is_address = 1'b0;
-    while (p < q.size()) begin
-      op = i2c_cmd_e'(q[p][7:4]);
-      cg_i2c_cmd.sample(op, i);
-      if (has_repeat) cg_i2c_rpt.sample(repeats, op);
-      has_repeat = 1'b0;
-      case (op)
-        I2cStart: begin
-          cg_i2c_start.sample(started);
-          started    = 1'b1;
-          is_address = 1'b1;
-        end
-        I2cStop:   started = 1'b0;
-        I2cWaitEv: cg_i2c_wait_ev.sample(q[p][1:0]);
-        I2cWr: begin
-          if (is_address && p + 1 < q.size()) cg_i2c_address.sample(q[p+1]);
-          is_address = 1'b0;
-          p += repeats;
-        end
-        I2cWait: begin
-          p++;
-          if (p < q.size()) cg_i2c_wait.sample(32'(q[p]));
-        end
-        I2cRpt: begin
-          p++;
-          if (p < q.size()) repeats = 32'(q[p]);
-          has_repeat = 1'b1;
-        end
-        I2cCfg: begin
-          if (p + 2 < q.size()) cg_i2c_cfg.sample({16'h0, q[p+1], q[p+2]});
-          p += 2;
-        end
-        default: ;
-      endcase
-      if (!has_repeat) repeats = 1;
-      p++;
+  // One I2C command. repeats is the count of the I2C_CMD_RPT before it, or 1, and started is the
+  // bus state.
+  function void i2c_command(int i, i2c_cmd_e op, int unsigned repeats, bit started);
+    cg_i2c_cmd.sample(op, i);
+    if (i2c_has_repeat[i]) cg_i2c_rpt.sample(repeats, op);
+    i2c_has_repeat[i] = (op == I2cRpt);
+    i2c_operand_no[i] = 0;
+    if (op == I2cStart) begin
+      cg_i2c_start.sample(started);
+      i2c_is_address[i] = 1'b1;
     end
+  endfunction
+
+  // One of the bytes that follow a command
+  function void i2c_operand(int i, i2c_cmd_e op, logic [7:0] data);
+    case (op)
+      I2cWr: begin
+        if (i2c_is_address[i]) cg_i2c_address.sample(data);
+        i2c_is_address[i] = 1'b0;
+      end
+      I2cWait: cg_i2c_wait.sample(32'(data));
+      I2cCfg: begin
+        if (i2c_operand_no[i] == 1) cg_i2c_cfg.sample({16'h0, i2c_last_operand[i], data});
+      end
+      default: ;
+    endcase
+    i2c_last_operand[i] = data;
+    i2c_operand_no[i]++;
   endfunction
 endclass

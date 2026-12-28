@@ -92,6 +92,8 @@ class random_i2c_cfg;
   rand int unsigned length;
   rand int unsigned misalign;
   rand bit          missing;
+  rand bit          ten_bit;  // use the target's 10-bit address
+  rand int unsigned stretch;  // how often the target stretches the clock, in percent
 
   // 255 and 256 are either side of the boundary of an 8-bit divider.
   constraint c_div {
@@ -105,10 +107,13 @@ class random_i2c_cfg;
   }
   constraint c_misalign { misalign inside {[0:3]}; }
   constraint c_missing { missing dist {0 := 9, 1 := 1}; }
+  constraint c_stretch { stretch dist {0 := 2, [1:30] :/ 1}; }
 
   function string convert2string();
-    return $sformatf("%s, div %0d, pointer 0x%02h, %0d bytes, misalign %0d",
-                     missing ? "missing target" : "write and read", div, ptr, length, misalign);
+    return $sformatf({"%s, %0d-bit address, div %0d, pointer 0x%02h, %0d bytes, misalign %0d, ",
+                      "%0d%% stretched"},
+                     missing ? "missing target" : "write and read", ten_bit ? 10 : 7, div, ptr,
+                     length, misalign, stretch);
   endfunction
 endclass
 
@@ -210,7 +215,9 @@ class random_test extends udma_test_base;
         env.i2c_run(i, udma_env::i2c_write_cmds(c.div, i2c_test::Missing, c.ptr,
                                                 udma_env::random_bytes(c.length)), 0, c.misalign);
       end else begin
-        i2c.write_read(i, c.div, c.ptr, c.length, c.misalign);
+        env.i2c_stretch(i, c.stretch, 12 * (c.div + 1) * env.sb.periph_period);  // three bits
+        i2c.write_read(i, c.div, c.ptr, c.length, c.misalign, c.ten_bit);
+        env.i2c_stretch(i, 0, 0);
       end
     end
     ports_running--;

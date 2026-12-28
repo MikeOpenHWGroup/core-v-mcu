@@ -102,6 +102,7 @@ The tests are in `rtl/udma/tests`:
 | `uart_baud_test` | One combination of baud rate, parity and stop bits; see below |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
+| `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits, clock stretching, arbitration and soft reset; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -129,12 +130,32 @@ The gap before each character that the DUT receives is random:
 about 70% follow the previous one with no gap, and the rest wait for up to ten bits.
 Most of the time goes to 300 baud, so use `-j`.
 
+### I2C bus conditions
+
+`i2c_bus_test` calculates the clock divider for each bus speed from the peripheral clock,
+with the formula in the User Manual.
+The peripheral clock is just under 8 MHz, so 100 kHz gives a divider of 19,
+and 400 kHz gives 4, the smallest that the manual allows.
+Its I2C model does what other devices on a real bus can do:
+
+- It answers a 7-bit and a 10-bit address.
+- It stretches the clock: it holds SCL low after a random 30% of the SCL falls,
+  for up to three bits.
+- A second controller sends a START together with the DUT's.
+  Either can win: the DUT can lose in the address or in a data byte.
+  The DUT is set to the bus speed, or to 10% less.
+
+After it loses arbitration, the DUT needs a soft reset (`SETUP.RESET`) before the next transfer.
+The test also gives a soft reset at a random point of a write,
+and checks that the transfers after it are correct.
+
 ### Random transfers
 
 `random_test` picks the settings of each transfer with `randomize()`,
 from the constraints in `random_test.svh`:
 baud rates, dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
-which flash operation, and how often and for how long L2 grants requests.
+which flash operation, 10-bit I2C addresses, I2C clock stretching,
+and how often and for how long L2 grants requests.
 The constraints favor the edges of each range,
 such as one-byte transfers and dividers either side of an 8-bit boundary,
 and keep slow settings short.
@@ -158,6 +179,10 @@ Tests only start activity. The scoreboard predicts the result and does the check
   because no output shows it while the error interrupt is off.
 - The I2C model checks that SDA is stable for at least 50 ns before SCL rises.
   This is the shortest setup time that any I2C mode up to Fast-mode Plus allows.
+  It also checks the shortest time that SCL is high, against the limit for the bus speed.
+- After the I2C bus does something that was not predicted, the rest of that command list is ignored.
+  The environment resets the controller and the model before the next one,
+  so one failure gives one error.
 - At the end of a test, nothing may be left over, and the flash contents must match.
 
 Tests directly check only register values, such as the UART's `DATA` register.
@@ -174,7 +199,7 @@ and the highest address reached.
 The top 4 KB of L2 is kept for `alloc_top`, which places a buffer so that it ends
 on the last byte of L2.
 `uart_test` uses it for one TX and one RX transfer, and coverage records it.
-No test runs a transfer past the top of L2, because the manual does not say what should happen.
+No test runs a transfer past the top of L2, because the manual says that this is UNDEFINED.
 
 ### Checks inside the DUT
 
@@ -311,5 +336,5 @@ The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a se
   - continuous mode
   - QSPI repeat, check, wait and `SETUP_UCA`/`SETUP_UCS` commands, and LSB first
   - QSPI chip selects other than those wired to each flash and to the SPI device (chip select 3)
-  - I2C arbitration loss and clock stretching
+  - `I2C_WAIT_EV`, and `I2C_CMD_WAIT` anywhere but between a STOP and a START, which is UNDEFINED
 - Coverage has no minimum yet, and does not include signal toggles or the terms of an expression.

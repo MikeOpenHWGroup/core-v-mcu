@@ -16,8 +16,9 @@
 // udma_tests_pkg.
 
 class i2c_test extends udma_test_base;
-  localparam logic [6:0] Target = 7'h50;
-  localparam logic [6:0] Missing = 7'h2A;
+  localparam logic [9:0] Target = 10'h050;
+  localparam logic [9:0] Target10 = 10'h2A5;  // the same device's 10-bit address
+  localparam logic [9:0] Missing = 10'h02A;
 
   task run();
     env.enable_clocks();
@@ -72,10 +73,12 @@ class i2c_test extends udma_test_base;
   endtask
 
   task write_read(int i, int unsigned div, logic [7:0] ptr, int unsigned n,
-                  int unsigned misalign);
-    env.i2c_run(i, udma_env::i2c_write_cmds(div, Target, ptr, udma_env::random_bytes(n)), 0,
+                  int unsigned misalign, bit ten_bit = 1'b0);
+    logic [9:0] dev;
+    dev = ten_bit ? Target10 : Target;
+    env.i2c_run(i, udma_env::i2c_write_cmds(div, dev, ptr, udma_env::random_bytes(n), ten_bit), 0,
                 misalign);
-    env.i2c_run(i, udma_env::i2c_read_cmds(div, Target, ptr, n), n, misalign);
+    env.i2c_run(i, udma_env::i2c_read_cmds(div, dev, ptr, n, ten_bit), n, misalign);
   endtask
 
   // Nobody acknowledges. The controller has no way to report this, so it runs the whole list.
@@ -92,7 +95,7 @@ class i2c_test extends udma_test_base;
   // A device at 400 kHz straight after one at 10 kHz, as on a bus shared by an SMBus device and an
   // EEPROM. The controller samples SCL and SDA every divider / 4 cycles, and its START must be seen
   // even if the I2C_CMD_CFG for the fast device comes partway through a slow sampling interval. The
-  // controller takes the I2C_CMD_CFG only after the last phase of the slow STOP, which can end after
+  // controller takes I2C_CMD_CFG only after the last phase of the slow STOP, which can end after
   // i2c_run does. Waiting for that phase, and then a random time of up to four sampling intervals,
   // moves the I2C_CMD_CFG within the interval.
   task divider_drop(int i);
