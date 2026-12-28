@@ -280,7 +280,7 @@ module udma_i2c_bus_ctrl
 
     // generate arbitration lost signal
     // aribitration lost when:
-    // 1) master drives SDA high, but the i2c bus is low
+    // 1) master drives SDA high, but the i2c bus is low while SCL is high
     // 2) stop detected while not requested
     always @(posedge clk_i or negedge rstn_i)
       if (~rstn_i)
@@ -304,7 +304,7 @@ module udma_i2c_bus_ctrl
         if (sw_rst_i)
           al_o <= 1'b0;
         else
-          al_o <= (sda_chk & ~sSDA & sda_oen) | ((CS != S_IDLE) & r_stop & ~r_cmd_stop);
+          al_o <= (sda_chk & ~sSDA & sda_oen & sSCL) | ((CS != S_IDLE) & r_stop & ~r_cmd_stop);
       end
 
 

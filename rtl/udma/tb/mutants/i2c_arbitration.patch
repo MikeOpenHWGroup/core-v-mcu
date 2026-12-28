@@ -19,7 +19,7 @@
          if (sw_rst_i)
            al_o <= 1'b0;
          else
--          al_o <= (sda_chk & ~sSDA & sda_oen) | ((CS != S_IDLE) & r_stop & ~r_cmd_stop);
+-          al_o <= (sda_chk & ~sSDA & sda_oen & sSCL) | ((CS != S_IDLE) & r_stop & ~r_cmd_stop);
 +          al_o <= 1'b0;
        end
  
