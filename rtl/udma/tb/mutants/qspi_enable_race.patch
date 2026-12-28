@@ -1,0 +1,107 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# EN and CLR are set with blocking assignments, so other logic sees them one cycle early.
+--- a/rtl/udma/udma_qspi/rtl/udma_spim_reg_if.sv
++++ b/rtl/udma/udma_qspi/rtl/udma_spim_reg_if.sv
+@@ -164,29 +164,29 @@
+             r_cmd_startaddr  <=  'h0;
+             r_cmd_size       <=  'h0;
+             r_cmd_continuous <=  'h0;
+-            r_cmd_en         <=  'h0;
+-            r_cmd_clr        <=  'h0;
++            r_cmd_en          =  'h0;
++            r_cmd_clr         =  'h0;
+             r_rx_startaddr  <=  'h0;
+             r_rx_size       <=  'h0;
+             r_rx_continuous <=  'h0;
+-            r_rx_en         <=  'h0;
+-            r_rx_clr        <=  'h0;
++            r_rx_en          =  'h0;
++            r_rx_clr         =  'h0;
+             r_rx_datasize   <= 2'b10;
+             r_tx_datasize   <= 2'b10;
+             r_tx_startaddr  <=  'h0;
+             r_tx_size       <=  'h0;
+             r_tx_continuous <=  'h0;
+-            r_tx_en         <=  'h0;
+-            r_tx_clr        <=  'h0;
++            r_tx_en          =  'h0;
++            r_tx_clr         =  'h0;
+         end
+         else
+         begin
+-            r_cmd_en        <=  'h0;
+-            r_cmd_clr       <=  'h0;
+-            r_rx_en         <=  'h0;
+-            r_rx_clr        <=  'h0;
+-            r_tx_en         <=  'h0;
+-            r_tx_clr        <=  'h0;
++            r_cmd_en         =  'h0;
++            r_cmd_clr        =  'h0;
++            r_rx_en          =  'h0;
++            r_rx_clr         =  'h0;
++            r_tx_en          =  'h0;
++            r_tx_clr         =  'h0;
+ 
+             if (udma_cmd_valid_i && udma_cmd_ready_i && (s_is_cmd_ucs || s_is_cmd_uca))
+             begin
+@@ -203,12 +203,12 @@
+                     begin
+                         r_tx_size <= s_cmd_decode_size;
+                         r_tx_datasize <= s_cmd_decode_ds;
+-                        r_tx_en   <= 1'b1;
++                        r_tx_en    = 1'b1;
+                     end
+                     else
+                     begin
+                         r_rx_size <= s_cmd_decode_size;
+-                        r_rx_en   <= 1'b1;
++                        r_rx_en    = 1'b1;
+                         r_rx_datasize <= s_cmd_decode_ds;
+                     end
+                 end
+@@ -222,8 +222,8 @@
+                     r_cmd_size        <= cfg_data_i[TRANS_SIZE-1:0];
+                 `REG_CMD_CFG:
+                 begin
+-                    r_cmd_clr         <= cfg_data_i[6];
+-                    r_cmd_en          <= cfg_data_i[4];
++                    r_cmd_clr          = cfg_data_i[6];
++                    r_cmd_en           = cfg_data_i[4];
+                     r_cmd_continuous  <= cfg_data_i[0];
+                 end
+                 `REG_RX_SADDR:
+@@ -232,8 +232,8 @@
+                     r_rx_size        <= cfg_data_i[TRANS_SIZE-1:0];
+                 `REG_RX_CFG:
+                 begin
+-                    r_rx_clr         <= cfg_data_i[6];
+-                    r_rx_en          <= cfg_data_i[4];
++                    r_rx_clr          = cfg_data_i[6];
++                    r_rx_en           = cfg_data_i[4];
+                     r_rx_datasize    <= cfg_data_i[2:1];
+                     r_rx_continuous  <= cfg_data_i[0];
+                 end
+@@ -243,8 +243,8 @@
+                     r_tx_size        <= cfg_data_i[TRANS_SIZE-1:0];
+                 `REG_TX_CFG:
+                 begin
+-                    r_tx_clr         <= cfg_data_i[6];
+-                    r_tx_en          <= cfg_data_i[4];
++                    r_tx_clr          = cfg_data_i[6];
++                    r_tx_en           = cfg_data_i[4];
+                     r_tx_datasize    <= cfg_data_i[2:1];
+                     r_tx_continuous  <= cfg_data_i[0];
+                 end

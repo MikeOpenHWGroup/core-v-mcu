@@ -148,8 +148,7 @@ class csr_test extends udma_test_base;
     for (int unsigned id = IdQspi; id < IdI2c; id++) begin
       measure_advance(id, 1'b0, one_write);
       measure_advance(id, 1'b1, two_writes);
-      check_known("QSPI_EN_RACE", $sformatf("QSPI%0d TX address advance", id - IdQspi), one_write,
-                  two_writes);
+      check_eq($sformatf("QSPI%0d TX address advance", id - IdQspi), one_write, two_writes);
     end
   endtask
 

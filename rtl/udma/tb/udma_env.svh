@@ -149,9 +149,6 @@ class udma_env;
                      logic [31:0] cfg);
     write_reg(slot, base, L2Base | 32'(addr));
     write_reg(slot, base + 7'h4, size);
-    // Writing DATASIZE and EN together is a race in the QSPI (known issue QSPI_EN_RACE), so
-    // DATASIZE is written first.
-    if (slot == IdQspi + 1 || slot == IdQspi + 2) write_reg(slot, base + 7'h8, cfg);
     write_reg(slot, base + 7'h8, cfg | CfgEn);
   endtask
 

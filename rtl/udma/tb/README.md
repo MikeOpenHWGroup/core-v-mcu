@@ -314,11 +314,6 @@ It does not cover the filter, so the filter's checks follow the RTL.
 `make ci` reports these without failing, and any other mismatch fails the run.
 When an issue no longer occurs, the log says so and the entry should be removed.
 
-One entry affects how the testbench drives the DUT.
-With `QSPI_EN_RACE`, setting `EN` and a new `DATASIZE` in the same write
-can make the first beat use the old size.
-The `start_channel` task therefore writes `DATASIZE` first and sets `EN` in a second write.
-
 ## Limits
 
 - L2 grants are random, but read data always comes one cycle after the grant.

@@ -198,8 +198,6 @@ package udma_tb_pkg;
         "APB access to an unmapped uDMA slot never gets PREADY";
     known_issue_text["FILTER_RX_READBACK"] =
         "Filter RX_CH registers read back a single bit of the committed value";
-    known_issue_text["QSPI_EN_RACE"] =
-        "QSPI TX_CFG: the first beat uses the old DATASIZE if EN is set in the same write";
     known_issue_text["EVENTS_UNDRIVEN"] =
         "events_o[127:36] has no driver in udma_subsystem";
   endfunction
