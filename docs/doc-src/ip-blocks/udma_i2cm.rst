@@ -27,7 +27,14 @@ Features
 
 - Operates with two bi-directional open-drain lines; a Serial Data Line (SDA) and a Serial Clock Line (SCL), both pulled up with resistors.
 - Supports 7-bit or 10-bit address space, depending on the device.
-- Common bus speeds include 100 kbit/s (Standard mode) and 10 kbit/s (Low speed mode). Arbitrarily low clock frequencies are also allowed.
+- Supports bus speeds of up to 400 kbit/s (Fast mode).
+  Common bus speeds include 400 kbit/s, 100 kbit/s (Standard mode) and 10 kbit/s (Low speed mode).
+  See `Clock Divider`_ for how to set the speed.
+
+.. note::
+
+   Sharing the bus with a second I2C controller has been only lightly tested,
+   and is not known to work under all practical scenarios.
 
 Architecture
 -------------------
@@ -169,15 +176,82 @@ The following table lists all supported commands and their encodings:
 +--------------+-----------------+-------------------------------------------------------------------------+
 | 0x80         | I2C_CMD_WR      | Sends 1 byte and wait for acknowledge                                   |
 +--------------+-----------------+-------------------------------------------------------------------------+
-| 0xA0         | I2C_CMD_WAIT    | The following byte indicates number of I2C cycles to wait               |
+| 0xA0         | I2C_CMD_WAIT    | The following byte is the number of I2C cycles to wait, minus one.      |
+|              |                 | See `Waiting`_                                                          |
 +--------------+-----------------+-------------------------------------------------------------------------+
-| 0xC0         | I2C_CMD_RPT     | The following byte indicates number of times to repeat next instruction |
+| 0xC0         | I2C_CMD_RPT     | The following byte is the number of times to execute the next command.  |
+|              |                 | See `Repeating a Command`_                                              |
 +--------------+-----------------+-------------------------------------------------------------------------+
-| 0xE0         | I2C_CMD_CFG     | Next two bytes are the MSB and LSB of the clock divider                 |
+| 0xE0         | I2C_CMD_CFG     | Next two bytes are the MSB and LSB of the clock divider.                |
+|              |                 | See `Clock Divider`_                                                    |
 +--------------+-----------------+-------------------------------------------------------------------------+
 
 These command bytes must be issued in the correct sequence and format to implement valid I2C transactions.
 The controller automatically interprets and executes these commands upon receiving them through the uDMA interface.
+
+Clock Divider
+~~~~~~~~~~~~~
+
+I2C_CMD_CFG sets the 16-bit clock divider, DIV, which sets the speed of SCL.
+Calculate it from the frequency of the peripheral clock and the wanted bus speed,
+and round up to a whole number:
+
+``DIV = ceil(peripheral clock frequency / (4 x bus speed)) - 1``
+
+DIV must be at least 4.
+Smaller values are reserved, do not use, behaviour is UNDEFINED.
+The peripheral clock must therefore be faster than 16 times the bus speed:
+more than 6.4 MHz for 400 kbit/s, and more than 1.6 MHz for 100 kbit/s.
+If the formula gives less than 4, use a lower bus speed or a faster peripheral clock.
+
+SCL is never faster than the wanted bus speed.
+It is somewhat slower, because the controller waits for SCL to rise before it times the high phase,
+so that a target can stretch the clock.
+The table shows the length of one SCL cycle when SCL rises immediately.
+On a real bus, the rise time of SCL makes it longer.
+
++-----+-----------------------------------------+-------------------------------------+
+| DIV | SCL cycle, in peripheral clock cycles   | SCL speed, relative to the formula  |
++=====+=========================================+=====================================+
+| 4   | 28                                      | 71%                                 |
++-----+-----------------------------------------+-------------------------------------+
+| 8   | 45                                      | 80%                                 |
++-----+-----------------------------------------+-------------------------------------+
+| 12  | 64                                      | 81%                                 |
++-----+-----------------------------------------+-------------------------------------+
+| 30  | 144                                     | 86%                                 |
++-----+-----------------------------------------+-------------------------------------+
+| 100 | 442                                     | 91%                                 |
++-----+-----------------------------------------+-------------------------------------+
+| 255 | 1152                                    | 89%                                 |
++-----+-----------------------------------------+-------------------------------------+
+
+For example, with a 5 MHz peripheral clock and a bus speed of 100 kbit/s, DIV is 12,
+and SCL runs at up to 78 kHz.
+
+Repeating a Command
+~~~~~~~~~~~~~~~~~~~
+
+The byte after I2C_CMD_RPT is the number of times that the next command is executed, from 0 to 255.
+The next command must be one of these:
+
+- I2C_CMD_RD_ACK or I2C_CMD_RD_NACK.
+  If the count is 0, the command is skipped.
+- I2C_CMD_WR, followed by as many data bytes as the count.
+  The count must be at least 1.
+
+Anything else is reserved, do not use, behaviour is UNDEFINED.
+
+Waiting
+~~~~~~~
+
+I2C_CMD_WAIT keeps the bus idle, for example to give a device time between two transfers.
+It waits for one I2C cycle more than the byte that follows it: 0 waits for 1 cycle, and 255 for 256.
+Here, one I2C cycle is 4 x (DIV + 1) + 2 cycles of the peripheral clock.
+
+Use I2C_CMD_WAIT only while no transfer is in progress, that is, after an I2C_CMD_STOP
+and before the next I2C_CMD_START.
+Anywhere else it is reserved, do not use, behaviour is UNDEFINED.
 
 I2C Operation flow
 ~~~~~~~~~~~~~~~~~~
@@ -218,7 +292,7 @@ commands as described below:
 +-----------------+--------------------------+-------------------------------------+
 | I2C_CMD_STOP    |                          | Generate stop bits and end transfer |
 +-----------------+--------------------------+-------------------------------------+
-| I2C_CMD_WAIT    | 0x10                     | Wait 16 I2C cycles                  |
+| I2C_CMD_WAIT    | 0x0F                     | Wait 16 I2C cycles                  |
 +-----------------+--------------------------+-------------------------------------+
 | I2C_CMD_START   |                          | Start the next transfer             |
 +-----------------+--------------------------+-------------------------------------+
