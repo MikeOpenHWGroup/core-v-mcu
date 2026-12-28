@@ -15,7 +15,7 @@
 # After a repeat count of 0, a command that has not arrived yet is not skipped.
 --- a/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
 +++ b/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
-@@ -363,7 +363,6 @@
+@@ -364,7 +364,6 @@
  			begin
  				s_data_tx_ready	= 1'b1;
  				// The command to skip may not have arrived yet

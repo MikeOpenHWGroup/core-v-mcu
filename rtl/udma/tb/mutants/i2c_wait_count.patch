@@ -15,7 +15,7 @@
 # I2C_CMD_WAIT ignores its cycle count.
 --- a/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
 +++ b/rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
-@@ -413,7 +413,7 @@
+@@ -414,7 +414,7 @@
  					begin
  	        			s_bus_if_cmd       = `I2C_CONTROL_BUS_CMD_WAIT;
  						s_bus_if_cmd_valid = 1'b1;

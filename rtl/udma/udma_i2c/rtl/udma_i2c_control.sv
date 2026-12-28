@@ -169,7 +169,8 @@ module udma_i2c_control
 
     assign data_rx_o       = r_data;
 
-    assign data_rx_valid_o = s_do_rst ? 1'b1 : s_data_rx_valid;
+    // A soft reset discards the commands that are left, but must not produce any data
+    assign data_rx_valid_o = s_do_rst ? 1'b0 : s_data_rx_valid;
     assign data_tx_ready_o = s_do_rst ? 1'b1 : s_data_tx_ready;
 
 	//
