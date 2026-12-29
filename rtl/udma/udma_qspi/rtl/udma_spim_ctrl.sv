@@ -177,6 +177,7 @@ module udma_spim_ctrl
 
     logic        s_first_replay;
     logic        r_first_replay;
+    logic        s_replay_end;
 
     logic        s_set_first_reply;
     logic        s_clr_first_reply;
@@ -208,6 +209,11 @@ module udma_spim_ctrl
     assign s_cd_wait_typ     = r_is_replay ? s_replay_buffer_out[9:8]   : udma_cmd_i[9:8];
 
     assign s_first_replay    = s_replay_buffer_out[32];
+
+    // The loop is over: all repeats are done, or SPI_CMD_RX_CHECK has found a match. The command at
+    // the output of the replay FIFO must not run any more.
+    assign s_replay_end      = r_is_replay && s_replay_buffer_out_valid &&
+                               (((r_rpt_num == 0) && s_first_replay) || r_chk_result);
 
     assign cfg_cpol_o = r_cfg_cpol;
     assign cfg_cpha_o = r_cfg_cpha;
@@ -425,31 +431,28 @@ module udma_spim_ctrl
             IDLE:
             begin
                 s_is_ful = 1'b0;
-                if((r_is_replay && s_replay_buffer_out_valid) || (!r_is_replay && udma_cmd_valid_i))
+                if(s_replay_end)
+                begin
+                    s_update_status = 1'b1;
+                    if(r_chk_result)
+                        s_status        = STAT_CHECK; //matched
+                    else
+                        s_status        = STAT_EOL;   //end of loop
+                    s_update_chk_result = 1'b1;
+                    s_chk_result = 1'b0;
+                    s_is_replay  = 1'b0;
+                end
+                else if((r_is_replay && s_replay_buffer_out_valid) || (!r_is_replay && udma_cmd_valid_i))
                 begin
                     if(!s_is_replay)
                         udma_cmd_ready_o = 1'b1;
                     else
                     begin
                         s_replay_buffer_out_ready = 1'b1;
-                        if(((r_rpt_num == 0) && s_first_replay) || r_chk_result)
+                        if(s_first_replay)
                         begin
-                            s_update_status = 1'b1;
-                            if(r_chk_result)
-                                s_status        = STAT_CHECK; //matched
-                            else
-                                s_status        = STAT_EOL;   //end of loop
-                            s_update_chk_result = 1'b1;
-                            s_chk_result = 1'b0;
-                            s_is_replay  = 1'b0;
-                        end
-                        else
-                        begin
-                            if(s_first_replay)
-                            begin
-                                s_update_rpt = 1'b1;
-                                s_rpt_num = r_rpt_num - 1;
-                            end
+                            s_update_rpt = 1'b1;
+                            s_rpt_num = r_rpt_num - 1;
                         end
                     end
                     if(is_cmd_cfg)

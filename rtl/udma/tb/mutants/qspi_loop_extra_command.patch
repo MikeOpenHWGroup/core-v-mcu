@@ -1,0 +1,53 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The first command of a loop runs once more when the loop has ended (issue #398). After a match,
+# the command after SPI_CMD_RX_CHECK runs.
+--- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
++++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
+@@ -431,8 +431,15 @@
+             IDLE:
+             begin
+                 s_is_ful = 1'b0;
+-                if(s_replay_end)
++                if((r_is_replay && s_replay_buffer_out_valid) || (!r_is_replay && udma_cmd_valid_i))
+                 begin
++                    if(!s_is_replay)
++                        udma_cmd_ready_o = 1'b1;
++                    else
++                    begin
++                        s_replay_buffer_out_ready = 1'b1;
++                        if(s_replay_end)
++                        begin
+                     s_update_status = 1'b1;
+                     if(r_chk_result)
+                         s_status        = STAT_CHECK; //matched
+@@ -441,15 +448,8 @@
+                     s_update_chk_result = 1'b1;
+                     s_chk_result = 1'b0;
+                     s_is_replay  = 1'b0;
+-                end
+-                else if((r_is_replay && s_replay_buffer_out_valid) || (!r_is_replay && udma_cmd_valid_i))
+-                begin
+-                    if(!s_is_replay)
+-                        udma_cmd_ready_o = 1'b1;
+-                    else
+-                    begin
+-                        s_replay_buffer_out_ready = 1'b1;
+-                        if(s_first_replay)
++                        end
++                        else if(s_first_replay)
+                         begin
+                             s_update_rpt = 1'b1;
+                             s_rpt_num = r_rpt_num - 1;

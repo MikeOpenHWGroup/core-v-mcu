@@ -16,7 +16,7 @@
 # never ends (issue #398).
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
-@@ -254,7 +254,7 @@
+@@ -260,7 +260,7 @@
      io_generic_fifo
      #(
          .DATA_WIDTH(33),
