@@ -15,7 +15,7 @@
 # SPI_CMD_RPT runs its loop too few times.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
-@@ -446,7 +446,7 @@
+@@ -448,7 +448,7 @@
                              if(s_first_replay)
                              begin
                                  s_update_rpt = 1'b1;

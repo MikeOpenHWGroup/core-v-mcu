@@ -249,10 +249,12 @@ module udma_spim_ctrl
   logic      [7:0] r_cnt;
   logic      [7:0] s_cnt_next;
 
+    // In a loop, each command goes back into the FIFO in the cycle in which it is taken out. A full
+    // FIFO would drop it, so the FIFO has one place more than the longest loop.
     io_generic_fifo
     #(
         .DATA_WIDTH(33),
-        .BUFFER_DEPTH(REPLAY_BUFFER_DEPTH)
+        .BUFFER_DEPTH(REPLAY_BUFFER_DEPTH + 1)
     ) i_reply_buffer (
         .clk_i     ( clk_i ),
         .rstn_i    ( rstn_i ),

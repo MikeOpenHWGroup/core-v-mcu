@@ -15,7 +15,7 @@
 # The delay after a chip select change is ignored.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
-@@ -461,7 +461,7 @@
+@@ -463,7 +463,7 @@
                      begin
                          s_update_cs  = 1'b1;
                          s_cnt_start  = 1'b1;

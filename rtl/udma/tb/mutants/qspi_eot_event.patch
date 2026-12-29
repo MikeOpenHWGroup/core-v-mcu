@@ -15,7 +15,7 @@
 # The end-of-transfer event fires even when it is not requested.
 --- a/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
 +++ b/rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
-@@ -573,7 +573,7 @@
+@@ -575,7 +575,7 @@
                      end
                      else if(is_cmd_eot)
                      begin
