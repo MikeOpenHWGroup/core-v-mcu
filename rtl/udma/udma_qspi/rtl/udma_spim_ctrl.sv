@@ -466,7 +466,7 @@ module udma_spim_ctrl
                     begin
                         s_update_cs  = 1'b1;
                         s_cnt_start  = 1'b1;
-                        s_cnt_target = s_cd_wait_cyc;
+                        s_cnt_target = s_cd_cs_wait;
                         state_next   = WAIT_CYCLE;
                     end
                     else if(is_cmd_snc)

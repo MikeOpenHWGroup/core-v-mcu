@@ -19,7 +19,7 @@
                      begin
                          s_update_cs  = 1'b1;
                          s_cnt_start  = 1'b1;
--                        s_cnt_target = s_cd_wait_cyc;
+-                        s_cnt_target = s_cd_cs_wait;
 +                        s_cnt_target = 8'h0;
                          state_next   = WAIT_CYCLE;
                      end
