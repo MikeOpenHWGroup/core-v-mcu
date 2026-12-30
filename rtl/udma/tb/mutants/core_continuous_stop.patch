@@ -1,0 +1,48 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# A channel in continuous mode does not stop when software clears CONTINUOUS.
+--- a/rtl/udma/udma_core/rtl/core/udma_ch_addrgen.sv
++++ b/rtl/udma/udma_core/rtl/core/udma_ch_addrgen.sv
+@@ -77,7 +77,11 @@
+     logic                        s_pending_en;
+     logic     [TRANS_SIZE-1 : 0] s_datasize_toadd;
+ 
+-    logic                        s_continuous;
++    logic                        r_continuous;
++
++    always_ff @(posedge clk_i or negedge rstn_i)
++      if (~rstn_i) r_continuous <= 1'b0;
++      else if (cfg_en_i && !r_en) r_continuous <= cfg_continuous_i;
+ 
+     assign int_ch_en_o      = r_en;
+     assign int_ch_en_prev_o = s_en;
+@@ -180,7 +184,7 @@
+           if (s_compare) //if this is last transfer for the channel 
+           begin
+             s_event     =  1'b1;
+-            if (!cfg_continuous_i && !r_pending_en && !cfg_en_i)
++            if (!r_continuous && !r_pending_en && !cfg_en_i)
+             begin
+               s_en    = 1'b0; //if not in continuous mode then stop the channel
+               s_ch_en = 1'b0;
+@@ -256,7 +260,7 @@
+               r_addresses <= s_addresses;
+               r_stream    <= s_stream;
+               r_stream_id <= s_stream_id;
+-              if (!cfg_continuous_i && !r_pending_en)
++              if (!r_continuous && !r_pending_en)
+               begin
+                 r_en        <= s_en; 
+                 r_ch_en     <= s_ch_en;

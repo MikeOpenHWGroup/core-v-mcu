@@ -105,6 +105,7 @@ The tests are in `rtl/udma/tests`:
 | `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
+| `core_test` | Continuous mode on every UART, QSPI and I2C channel, and `CLR` on the UART and QSPI RX channels and the UART TX channel; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -179,6 +180,18 @@ the environment resets the QSPI before the next command list, so one failure giv
 The scoreboard cannot know how long a real flash stays busy after a write.
 To test a loop that reads a status register until the flash is ready,
 the SPI device plays a flash that is busy for a chosen number of reads.
+
+### Continuous mode
+
+In continuous mode, a channel loads its next buffer from its registers without a new start.
+`core_test` gives each channel four buffers in a row:
+the second and the fourth have a new address and size, and the third is the second one again,
+without any register write.
+Software must write the registers of the next buffer after one channel event and before the next,
+so the test reports an error if it was too slow itself.
+
+The scoreboard takes the next buffer from the registers at each channel event.
+It then checks the L2 accesses, the pins and the events as for any other transfer.
 
 ### Random transfers
 
@@ -381,8 +394,9 @@ When an issue no longer occurs, the log says so and the entry should be removed.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`
   and `I2C_WAIT_EV`.
+- `CLR` is not tested on the I2C channels, because its bit differs between the manual and the RTL
+  (`I2C_CLR_BIT` in the known issues), nor on the QSPI TX and command channels.
 - These are not tested:
-  - continuous mode
   - two QSPI chip selects at once
   - `I2C_CMD_WAIT` and `I2C_WAIT_EV` anywhere but between a STOP and a START, which is UNDEFINED
 - Coverage has no minimum yet, and does not include signal toggles or the terms of an expression.

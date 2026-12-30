@@ -29,6 +29,7 @@ package udma_tests_pkg;
   `include "qspi_cmd_test.svh"
   `include "i2c_test.svh"
   `include "i2c_bus_test.svh"
+  `include "core_test.svh"
   `include "concurrent_test.svh"
   `include "random_test.svh"
 
@@ -40,6 +41,7 @@ package udma_tests_pkg;
     qspi_cmd_test   qspi_cmd;
     i2c_test        i2c;
     i2c_bus_test    i2c_bus;
+    core_test       core;
     concurrent_test concurrent;
     random_test     random;
     case (name)
@@ -70,6 +72,10 @@ package udma_tests_pkg;
       "i2c_bus_test": begin
         i2c_bus = new();
         return i2c_bus;
+      end
+      "core_test": begin
+        core = new();
+        return core;
       end
       "concurrent_test": begin
         concurrent = new();

@@ -18,6 +18,8 @@
 // tests contain no checks on transferred data:
 //   - Enabling a TX or command channel snapshots its L2 buffer. The bytes, or the bus activity
 //     they encode, must then appear on the pins.
+//     In continuous mode, the next buffer is taken from the channel's registers at each channel
+//     event, as the User Manual describes.
 //   - Data sent by a link partner, or predicted from the flash reference, must be written to the
 //     L2 buffer of the matching RX channel.
 //   - Every L2 access must match the next address of an active channel.
@@ -42,6 +44,15 @@ class udma_channel;
   int unsigned lost = 0;     // RX: dropped characters that are still in rx_expected
   bit          second_half = 1'b0;  // TX: an unaligned beat still needs its second word
 
+  // The last start of this channel
+  channel_e    kind;
+  int          instance_no;
+  int unsigned slot;
+  logic [6:0]  base;                // the offset of its SADDR register
+  l2_addr_t    start_addr;
+  int unsigned start_size;
+  bit          continuous = 1'b0;   // it runs in continuous mode
+
   function new(string name, int unsigned event_id, bit is_rx, bit fixed_size,
                int unsigned beat_bytes);
     this.name       = name;
@@ -57,6 +68,19 @@ class udma_channel;
     t.size = size;
     t.beat = beat;
     pending.push_back(t);
+    start_addr = addr;
+    start_size = size;
+  endfunction
+
+  function int unsigned bytes_left();
+    bytes_left = 0;
+    foreach (pending[k]) bytes_left += pending[k].size;
+  endfunction
+
+  function void stop();
+    pending.delete();
+    second_half = 1'b0;
+    continuous  = 1'b0;
   endfunction
 
   function bit busy();
@@ -347,8 +371,41 @@ class udma_scoreboard;
         if (actual_events[i] > expected_events[i] && !qspi_failed_line(i)) begin
           tb_error({"unexpected ", event_name(i)});
         end
+        foreach (channels[k]) begin
+          if (channels[k].event_id == i && channels[k].continuous) next_buffer(channels[k]);
+        end
       end
     end
+  endfunction
+
+  // A channel in continuous mode raised its event: it has loaded its next buffer from its
+  // registers, or stopped if CONTINUOUS is now 0. A register write in the same clock cycle, or the
+  // one before, may come too late for the DUT but not for this model, so tests must not write then.
+  function void next_buffer(udma_channel ch);
+    l2_addr_t    last_addr;
+    int unsigned last_size;
+    bit          same;
+    if (!get_shadow(ch.slot, ch.base + 7'h8)[0]) begin
+      ch.continuous = 1'b0;
+      cov.cg_continuous.sample(ch.kind, ContStopped);
+      return;
+    end
+    last_addr = ch.start_addr;
+    last_size = ch.start_size;
+    start_buffer(ch);
+    same = (ch.start_addr == last_addr && ch.start_size == last_size);
+    cov.cg_continuous.sample(ch.kind, same ? ContSameBuffer : ContNewBuffer);
+  endfunction
+
+  // CLR stops a channel at once. Data that it has already read from L2 is still sent. A test must
+  // give it while the channel waits for its peripheral, not during an L2 access.
+  function void clear_channel(udma_channel ch);
+    if (ch.busy()) cov.cg_continuous.sample(ch.kind, ContCleared);
+    if (ch.busy() && ch.kind == ChUartTx) begin
+      repeat (ch.bytes_left()) void'(uart_tx_expected[ch.instance_no].pop_back());
+    end
+    ch.stop();
+    expected_events[ch.event_id] = actual_events[ch.event_id];
   endfunction
 
   // Does this event line belong to a QSPI that has failed, and that env.qspi_recover has not reset
@@ -543,22 +600,18 @@ class udma_scoreboard;
         cov.cg_uart_baud.sample(uart_baud(32'(data[31:16])), data[0], data[3]);
       end
       if (offset == RxCfg && data[4]) start_channel(uart_rx[i], ChUartRx, i, slot, RxSaddr);
-      if (offset == TxCfg && data[4]) begin
-        start_channel(uart_tx[i], ChUartTx, i, slot, TxSaddr);
-        predict_uart_tx(i, slot);
-      end
+      if (offset == TxCfg && data[4]) start_channel(uart_tx[i], ChUartTx, i, slot, TxSaddr);
+      if (offset == RxCfg && data[6]) clear_channel(uart_rx[i]);
+      if (offset == TxCfg && data[6]) clear_channel(uart_tx[i]);
     end else if (id < IdI2c) begin
       int i;
       i = int'(id - IdQspi);
       if (offset == RxCfg && data[4]) start_channel(qspi_rx[i], ChQspiRx, i, slot, RxSaddr);
-      if (offset == TxCfg && data[4]) begin
-        start_channel(qspi_tx[i], ChQspiTx, i, slot, TxSaddr);
-        collect_qspi_tx(i, slot);
-      end
-      if (offset == CmdCfg && data[4]) begin
-        start_channel(qspi_cmd[i], ChQspiCmd, i, slot, CmdSaddr);
-        predict_qspi(i, slot);
-      end
+      if (offset == TxCfg && data[4]) start_channel(qspi_tx[i], ChQspiTx, i, slot, TxSaddr);
+      if (offset == CmdCfg && data[4]) start_channel(qspi_cmd[i], ChQspiCmd, i, slot, CmdSaddr);
+      if (offset == RxCfg && data[6]) clear_channel(qspi_rx[i]);
+      if (offset == TxCfg && data[6]) clear_channel(qspi_tx[i]);
+      if (offset == CmdCfg && data[6]) clear_channel(qspi_cmd[i]);
     end else if (id < IdSdio) begin
       int i;
       i = int'(id - IdI2c);
@@ -575,10 +628,7 @@ class udma_scoreboard;
         i2c_vif[i].dut_in_reset = data[0];
       end
       if (offset == RxCfg && data[4]) start_channel(i2c_rx[i], ChI2cRx, i, slot, RxSaddr);
-      if (offset == TxCfg && data[4]) begin
-        start_channel(i2c_tx[i], ChI2cTx, i, slot, TxSaddr);
-        predict_i2c(i, slot);
-      end
+      if (offset == TxCfg && data[4]) start_channel(i2c_tx[i], ChI2cTx, i, slot, TxSaddr);
     end
   endfunction
 
@@ -592,23 +642,45 @@ class udma_scoreboard;
     end
   endfunction
 
-  // base is the channel's SADDR offset; SIZE and CFG follow it.
+  // A write to the CFG register starts a channel. base is the channel's SADDR offset; SIZE and CFG
+  // follow it.
   function void start_channel(udma_channel ch, channel_e kind, int i, int unsigned slot,
                               logic [6:0] base);
+    ch.kind        = kind;
+    ch.instance_no = i;
+    ch.slot        = slot;
+    ch.base        = base;
+    ch.continuous  = get_shadow(slot, base + 7'h8)[0];
+    start_buffer(ch);
+  endfunction
+
+  // The channel starts to transfer the buffer in its registers. Predict what that does.
+  function void start_buffer(udma_channel ch);
+    int unsigned slot;
+    logic [6:0]  base;
     logic [31:0] cfg;
     logic [1:0]  datasize;
     l2_addr_t    addr;
     int unsigned beat, busy_channels;
+    slot     = ch.slot;
+    base     = ch.base;
     cfg      = get_shadow(slot, base + 7'h8);
     datasize = cfg[2:1];  // 0, 1 or 2 for 1, 2 or 4 bytes
     beat     = ch.fixed_size ? ch.beat_bytes : (1 << datasize);
     busy_channels = 0;
     foreach (channels[k]) if (channels[k] != ch && channels[k].busy()) busy_channels++;
     addr = l2_addr_t'(get_shadow(slot, base));
-    cov.transfer(kind, i, addr, get_shadow(slot, base + 7'h4), beat, cfg[0], ch.busy(),
-                 busy_channels);
+    cov.transfer(ch.kind, ch.instance_no, addr, get_shadow(slot, base + 7'h4), beat, cfg[0],
+                 ch.busy(), busy_channels);
     ch.start(addr, get_shadow(slot, base + 7'h4), beat);
     expected_events[ch.event_id]++;
+    case (ch.kind)
+      ChUartTx:  predict_uart_tx(ch.instance_no, slot);
+      ChQspiTx:  collect_qspi_tx(ch.instance_no, slot);
+      ChQspiCmd: predict_qspi(ch.instance_no, slot);
+      ChI2cTx:   predict_i2c(ch.instance_no, slot);
+      default:   ;  // an RX channel: the peripheral's data is predicted when it is sent
+    endcase
   endfunction
 
   function byte_q_t read_buffer(int unsigned slot, logic [6:0] base);
@@ -766,7 +838,8 @@ class udma_scoreboard;
     int unsigned first;
     reset_i2c(i);
     i2c_rx[i].rx_expected.delete();
-    i2c_rx[i].pending.delete();
+    i2c_rx[i].stop();
+    i2c_tx[i].continuous = 1'b0;
     first = event_line(IdI2c + i, EvI2cRxDone);
     for (int unsigned line = first; line < first + 4; line++) begin
       expected_events[line] = actual_events[line];
@@ -902,7 +975,6 @@ class udma_scoreboard;
         shadow[{5'(slot), base + 7'h8}] = {29'h0, cmd[26:25], 1'b0};
         if (spi_setup_tx(cmd)) begin
           start_channel(qspi_tx[i], ChQspiTx, i, slot, base);
-          collect_qspi_tx(i, slot);
         end else begin
           start_channel(qspi_rx[i], ChQspiRx, i, slot, base);
         end
@@ -1042,11 +1114,9 @@ class udma_scoreboard;
     int unsigned first;
     reset_qspi(i);
     qspi_rx[i].rx_expected.delete();
-    qspi_rx[i].pending.delete();
-    qspi_tx[i].pending.delete();
-    qspi_tx[i].second_half = 1'b0;
-    qspi_cmd[i].pending.delete();
-    qspi_cmd[i].second_half = 1'b0;
+    qspi_rx[i].stop();
+    qspi_tx[i].stop();
+    qspi_cmd[i].stop();
     first = event_line(IdQspi + i, EvQspiRxDone);
     for (int unsigned line = first; line < first + 4; line++) begin
       expected_events[line] = actual_events[line];

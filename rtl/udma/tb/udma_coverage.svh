@@ -35,6 +35,13 @@ typedef enum int unsigned {
   RxParityInterrupt // parity error, interrupt on
 } uart_delivery_e;
 
+typedef enum int unsigned {
+  ContSameBuffer,  // the channel uses the same buffer again
+  ContNewBuffer,
+  ContStopped,     // software has cleared CONTINUOUS
+  ContCleared      // software stops the channel at once with CLR
+} continuous_e;
+
 class udma_coverage;
 
   // ------------------------------------------------------------------------------------------
@@ -79,6 +86,19 @@ class udma_coverage;
     x_last_beat: cross cp_direction, cp_beat, cp_last_beat {
       ignore_bins impossible = binsof(cp_beat.bytes_1) && binsof(cp_last_beat.partial);
     }
+  endgroup
+
+  // What happens at the end of a buffer in continuous mode, or when software writes CLR
+  covergroup cg_continuous with function sample(channel_e channel, continuous_e next);
+    cp_channel: coverpoint channel;
+    cp_next: coverpoint next {
+      bins same_buffer = {ContSameBuffer}; bins new_buffer = {ContNewBuffer};
+      bins stopped = {ContStopped};
+    }
+    cp_cleared: coverpoint channel iff (next == ContCleared) {
+      bins uart_rx = {ChUartRx}; bins uart_tx = {ChUartTx}; bins qspi_rx = {ChQspiRx};
+    }
+    x_channel_next: cross cp_channel, cp_next;
   endgroup
 
   covergroup cg_event with function sample(event_e source, int instance_id);
@@ -340,6 +360,7 @@ class udma_coverage;
   function new();
     cg_transfer      = new();
     cg_datasize      = new();
+    cg_continuous    = new();
     cg_event         = new();
     cg_uart_setup    = new();
     cg_uart_baud     = new();
