@@ -306,6 +306,8 @@ REG_RX_SIZE
 |       |       |        |            |                                                                                            |
 |       |       |        |            | **On Read**:  Bytes left for current ongoing transaction.  This is the local copy of       |
 |       |       |        |            | information maintained inside the uDMA core.                                               |
+|       |       |        |            |                                                                                            |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                               |
 +-------+-------+--------+------------+--------------------------------------------------------------------------------------------+
 
 REG_RX_CFG
@@ -337,6 +339,7 @@ REG_RX_CFG
 | CONTINUOUS |   0:0 |   RW   |    0x0     | - 0x0: stop after last transfer for channel                                                     |
 |            |       |        |            | - 0x1: after last transfer for channel, reload buffer size, start address  and restart channel  |
 |            |       |        |            |                                                                                                 |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                                |
 +------------+-------+--------+------------+-------------------------------------------------------------------------------------------------+
 
 REG_CAM_CFG_GLOB

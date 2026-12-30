@@ -401,7 +401,10 @@ The most significant bit of the word is always sent first.
 
 - SPI_CMD_RX_DATA
 
-   This command is used to configure uDMA QSPI for Rx operation. The uDAM QSPI receives SIZE data in multiple of WORD_PER_TRANSF, where each word size is decided by BITS_WORD field of SPI_CMD_RX_DATA. 
+   This command is used to configure uDMA QSPI for Rx operation.
+   The SIZE field sets how many words are received, and the BITS_WORD field sets the size of a word.
+   The number of words must be a multiple of the number of words per uDMA access (WORD_PER_TRANSF).
+   Otherwise, behaviour is UNDEFINED.
    The uDMA QSPI can be configured to use in QPI or SPI mode depending on the value of QPI field of SPI_CMD_RX_DATA command. User can further decide wether they want to read LSB or MSB first depending on LSB filed of SPI_CMD_RX_DATA command.
 
    The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 0 during Rx operation. In SPI mode spi_oe1_o is used and in case of QPI mode all enabled pins are used.
@@ -573,6 +576,9 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 
  uDMA QSPI supports full duplex in SPI mode.
 
+ The number of words must be a multiple of the number of words per uDMA access (WORD_PER_TRANSF).
+ Otherwise, behaviour is UNDEFINED.
+
 +----------------------+--------+---------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                   |
 +======================+========+===============================================================+
@@ -670,7 +676,10 @@ uDMA QSPI will automatically configure itself as per the commands received from 
 uDMA QSPI configures the clock and chips select lines based on the SPI_CMD_CFG and SPI_CMD_SOT command attributes. When it interprets SPI_CMD_SEND_CMD, it sends the command data to the external device via spi_sdoX_o{X = 0 to 3} interface.
 After sending the command to external QSPI device , the uDMA QSPI serves the next command. User can introduce wait using SPI_CMD_WAIT command.
 
-SPI_CMD_RX_DATA command is used to configure uDMA QSPI for Rx operation. The uDAM QSPI receives SIZE data in multiple of WORD_PER_TRANSF, where each word size is decided by BITS_WORD field of SPI_CMD_RX_DATA. 
+SPI_CMD_RX_DATA command is used to configure uDMA QSPI for Rx operation.
+The SIZE field sets how many words are received, and the BITS_WORD field sets the size of a word.
+The number of words must be a multiple of the number of words per uDMA access (WORD_PER_TRANSF).
+Otherwise, behaviour is UNDEFINED.
 The uDMA QSPI can be configured to use in QPI or SPI mode depending on the value of QPI field of SPI_CMD_RX_DATA command. User can further decide wether they want to read LSB or MSB first depending on LSB filed of SPI_CMD_RX_DATA command.
 
 The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 0 during Rx operation. In SPI mode spi_oe1_o is used and in case of QPI mode all enabled pins are used.
@@ -804,7 +813,6 @@ The RX and TX channel interrupts are cleared by the uDMA core if any of the foll
 
 - If a clear request for the RX or TX uDMA core channel is triggered via the CLR bitfield in the respective RX or TX CFG CSR of the uDMA QSPI.
 - If either the RX or TX uDMA channel is disabled via the CFG CSR of the uDMA QSPI, or if access is not granted by the uDMA core's arbiter.
-- If continuous mode is enabled for the RX or TX uDMA channel through the CFG CSR of the uDMA QSPI .
 
 The event bridge forwards interrupts over dedicated lines to the APB event controller for processing. Each interrupt has its own dedicated line.
 Users can mask these interrupts through the APB event controller's control and status registers (CSRs).
@@ -908,6 +916,8 @@ RX_SIZE
 |       |       |        |            |                                                                                            |
 |       |       |        |            | **On Read**:  Bytes left for current ongoing transaction.  This is the local copy of       |
 |       |       |        |            | information maintained inside the uDMA core.                                               |
+|       |       |        |            |                                                                                            |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                               |
 +-------+-------+--------+------------+--------------------------------------------------------------------------------------------+
 
 RX_CFG
@@ -933,10 +943,15 @@ RX_CFG
 |            |       |        |            | - 0x01: increment address by 2 (data is 16 bits)                                   |
 |            |       |        |            | - 0x02: increment address by 4 (data is 32 bits)                                   |
 |            |       |        |            | - 0x03: reserved, do not use. Behaviour is UNDEFINED.                              |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | Do not change it while the channel is running.                                     |
+|            |       |        |            | Otherwise, behaviour is UNDEFINED.                                                 |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 | CONTINUOUS |   0:0 |   RW   |    0x0     | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |            | - 0x1: after last transfer for channel, reload buffer size                         |
 |            |       |        |            |   and start address and restart channel                                            |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                   |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 
 TX_SADDR
@@ -971,6 +986,8 @@ TX_SIZE
 |       |       |        |            |                                                                                                        |
 |       |       |        |            | **On Read**: Bytes left for current ongoing transaction, i.e. bytes left to read from L2 memory. This  |
 |       |       |        |            | is the local copy of information maintained inside the uDMA core.                                      |
+|       |       |        |            |                                                                                                        |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                                           |
 +-------+-------+--------+------------+--------------------------------------------------------------------------------------------------------+
 
 TX_CFG
@@ -995,10 +1012,15 @@ TX_CFG
 |            |       |        |            | - 0x01: increment address by 2 (data is 16 bits)                                   |
 |            |       |        |            | - 0x02: increment address by 4 (data is 32 bits)                                   |
 |            |       |        |            | - 0x03: reserved, do not use. Behaviour is UNDEFINED.                              |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | Do not change it while the channel is running.                                     |
+|            |       |        |            | Otherwise, behaviour is UNDEFINED.                                                 |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 | CONTINUOUS |   0:0 |   RW   |            | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |    0x0     | - 0x1: after last transfer for channel,reload buffer size                          |
 |            |       |        |            |   and start address and restart channel                                            |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                   |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 
 CMD_SADDR
@@ -1035,6 +1057,8 @@ CMD_SIZE
 |       |       |        |            |                                                                                                                   |
 |       |       |        |            | **On Read**: Bytes left for current ongoing transaction, i.e. bytes left to read from L2 memory. This             |
 |       |       |        |            | is the local copy of information maintained inside the uDMA core.                                                 |
+|       |       |        |            |                                                                                                                   |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                                                      |
 +-------+-------+--------+------------+-------------------------------------------------------------------------------------------------------------------+
 
 
@@ -1065,6 +1089,8 @@ CMD_CFG
 | CONTINUOUS |   0:0 |   RW   |            | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |    0x0     | - 0x1: after last transfer for channel,reload buffer size                          |
 |            |       |        |            |   and start address and restart channel                                            |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                   |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 
 STATUS

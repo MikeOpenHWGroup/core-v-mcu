@@ -166,7 +166,7 @@ The following table lists all supported commands and their encodings:
 +==============+=================+=========================================================================+
 | 0x00         | I2C_CMD_START   | Signals a start bit on the I2C bus                                      |
 +--------------+-----------------+-------------------------------------------------------------------------+
-| 0x10         | I2C_WAIT_EV     | TBC: Inject wait states of data[1:0] in command buffer is non-zero      |
+| 0x10 to 0x13 | I2C_WAIT_EV     | Waits for an event. Bits 1:0 select which one. See `Waiting`_           |
 +--------------+-----------------+-------------------------------------------------------------------------+
 | 0x20         | I2C_CMD_STOP    | Signals a stop bit on the I2C bus                                       |
 +--------------+-----------------+-------------------------------------------------------------------------+
@@ -245,13 +245,22 @@ Anything else is reserved, do not use, behaviour is UNDEFINED.
 Waiting
 ~~~~~~~
 
-I2C_CMD_WAIT keeps the bus idle, for example to give a device time between two transfers.
+Two commands keep the bus idle between two transfers: I2C_CMD_WAIT and I2C_WAIT_EV.
+
+I2C_CMD_WAIT waits for a fixed time, for example to give a device time between two transfers.
 It waits for one I2C cycle more than the byte that follows it: 0 waits for 1 cycle, and 255 for 256.
 Here, one I2C cycle is 4 x (DIV + 1) + 2 cycles of the peripheral clock.
 
-Use I2C_CMD_WAIT only while no transfer is in progress, that is, after an I2C_CMD_STOP
+I2C_WAIT_EV waits for an event from the APB event controller.
+Bits 1:0 of the command select the field of the UDMA_CFG_EVT CSR that holds the ID of the event:
+0x10 selects CMP_EVENT0, 0x11 CMP_EVENT1, 0x12 CMP_EVENT2, and 0x13 CMP_EVENT3.
+See :ref:`udma_subsystem` for this CSR.
+The controller does not remember earlier events:
+an event that comes before the wait has started does not end it.
+
+Use these two commands only while no transfer is in progress, that is, after an I2C_CMD_STOP
 and before the next I2C_CMD_START.
-Anywhere else it is reserved, do not use, behaviour is UNDEFINED.
+Anywhere else they are reserved, do not use, behaviour is UNDEFINED.
 
 I2C Operation flow
 ~~~~~~~~~~~~~~~~~~
@@ -444,6 +453,8 @@ RX_SIZE
 |            |       |      |            |                                                                                                             | 
 |            |       |      |            | **On Read**: Bytes left for the current ongoing transaction i.e., bytes left to write to L2 memory.         |
 |            |       |      |            | This is the local copy of information maintained inside the uDMA Core.                                      |
+|            |       |      |            |                                                                                                             |
+|            |       |      |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                                                |
 +------------+-------+------+------------+-------------------------------------------------------------------------------------------------------------+
 
 RX_CFG
@@ -466,6 +477,8 @@ RX_CFG
 | CONTINUOUS |   0:0 |   RW |    0x0     | - 0x0: stop after last transfer for channel                                                                 |
 |            |       |      |            | - 0x1: after last transfer for channel, reload buffer size                                                  |
 |            |       |      |            |   and start address and restart channel                                                                     |
+|            |       |      |            |                                                                                                             |
+|            |       |      |            | See :ref:`udma_continuous_mode`.                                                                            |
 +------------+-------+------+------------+-------------------------------------------------------------------------------------------------------------+
 
 TX_SADDR
@@ -500,6 +513,8 @@ TX_SIZE
 |            |       |      |            |                                                                                                             | 
 |            |       |      |            | **On Read**: Bytes left for the current ongoing transaction i.e., bytes left to read from L2 memory.        |
 |            |       |      |            | This is the local copy of information maintained inside the uDMA Core.                                      |
+|            |       |      |            |                                                                                                             |
+|            |       |      |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                                                |
 +------------+-------+------+------------+-------------------------------------------------------------------------------------------------------------+
 
 TX_CFG
@@ -521,6 +536,8 @@ TX_CFG
 | CONTINUOUS |   0:0 |   RW |    0x0     | - 0x0: stop after last transfer for channel                                                                 |
 |            |       |      |    0x0     | - 0x1: after last transfer for channel, reload buffer size                                                  |
 |            |       |      |            |   and start address and restart channel                                                                     |
+|            |       |      |            |                                                                                                             |
+|            |       |      |            | See :ref:`udma_continuous_mode`.                                                                            |
 +------------+-------+------+------------+-------------------------------------------------------------------------------------------------------------+
 
 STATUS

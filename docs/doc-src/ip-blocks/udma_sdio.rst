@@ -333,7 +333,6 @@ The RX and TX channel interrupts are cleared by the uDMA core if any of the foll
 
 - If a clear request for the RX or TX uDMA core channel is triggered via the CLR bitfield in the respective RX or TX CFG CSR of the uDMA SDIO.
 - If either the RX or TX uDMA channel is disabled via the CFG CSR of the uDMA SDIO, or if access is not granted by the uDMA core's arbiter.
-- If continuous mode is enabled for the RX or TX uDMA channel through the CFG CSR of the SDIO uDMA.
 
 RX and TX channel interrupts are transparent to users.
 
@@ -416,6 +415,8 @@ RX_SIZE
 |       |       |        |            |                                                                                            |
 |       |       |        |            | **On Read**: Bytes left for current ongoing transaction. This is the local copy of         |
 |       |       |        |            | information maintained inside the uDMA core.                                               |
+|       |       |        |            |                                                                                            |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                               |
 +-------+-------+--------+------------+--------------------------------------------------------------------------------------------+
 
 RX_CFG
@@ -439,6 +440,8 @@ RX_CFG
 | CONTINUOUS |   0:0 |   RW   |    0x0     | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |            | - 0x1: after last transfer for channel, reload buffer size                         |
 |            |       |        |            |   and start address and restart channel                                            |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                   |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 
 TX_SADDR
@@ -475,6 +478,8 @@ TX_SIZE
 |       |       |        |            |                                                                                                        |
 |       |       |        |            | **On Read**: Bytes left for current ongoing transaction, i.e., bytes left to read from L2 memory. This |
 |       |       |        |            | is the local copy of information maintained inside the uDMA core.                                      |
+|       |       |        |            |                                                                                                        |
+|       |       |        |            | A size of 0 is reserved, do not use, behaviour is UNDEFINED.                                           |
 +-------+-------+--------+------------+--------------------------------------------------------------------------------------------------------+
 
 TX_CFG
@@ -497,6 +502,8 @@ TX_CFG
 | CONTINUOUS |   0:0 |   RW   |            | - 0x0: stop after last transfer for channel                                        |
 |            |       |        |    0x0     | - 0x1: after last transfer for channel, reload buffer size                         |
 |            |       |        |            |   and start address and restart channel                                            |
+|            |       |        |            |                                                                                    |
+|            |       |        |            | See :ref:`udma_continuous_mode`.                                                   |
 +------------+-------+--------+------------+------------------------------------------------------------------------------------+
 
 

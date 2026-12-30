@@ -93,11 +93,15 @@ The hardware resources associated with each channel are:
 - 16-bit bytes left register storing the number of bytes left in the current transfer.
 - 2-bit data size register keeping the amount of bytes to be transferred at each uDMA core transfer. Possible values are 1, 2, and 4.
 
-uDMA core copies these values from the configuration interface of the peripheral and makes a local copy; let us refer to this local copy as ‘current CSR’. In parallel, software may update the registers in the configuration interface of the peripheral for the next transaction; let us refer to these values as ‘configuration CSR’.
+uDMA core copies the address and the number of bytes from the configuration interface of the peripheral and makes a local copy; let us refer to this local copy as ‘current CSR’. In parallel, software may update the registers in the configuration interface of the peripheral for the next transaction; let us refer to these values as ‘configuration CSR’.
 The local copy 32-bit address register inside the uDMA core contains the current pointer to the L2 buffer. The address register stored in the configuration interface is the starting address of the next transfer
 The local copy of the 16-bit byte left register inside the uDMA core specifies the number of remaining bytes in the current transfer. The byte left register stored in the configuration interface is the transfer size in bytes for the next transfer.
-Last, the local copy of the 2-bit data size register specifies the number of bytes to be transferred at each data transfer for the current transfer. The data size register stored in the configuration interface is the number of bytes to be transferred at each data transfer for the next transfer.
-The uDMA core read/write the data from both uDMA Peripheral and L2 memory in the multiple of value of the 2-bit data size register i.e. 1, 2 and 4. For example, if uDMA core receives a request to read/write 'm' bytes from/to L2 memmory then it read/write the 'm' bytes data in the multiples of value of 2-bit data size register.
+The data size register sets how many bytes the uDMA core reads or writes in each access: 1, 2 or 4.
+It has no local copy, so software must not change it while the channel is running.
+Otherwise, behaviour is UNDEFINED.
+The size of a transfer does not have to be a multiple of the data size.
+If it is not, the last access is shorter, and covers only the bytes that are left.
+For example, a transfer of 7 bytes with a data size of 4 takes one access of 4 bytes and one of 3 bytes.
 
 Configuration CSR and current CSRs are accessible at the same address in the uDMA core configuration space. If the software writes to the channel configuration registers of a peripheral through the ABP bus, these will be written to the configuration interface and will not modify the local current CSR in the uDMA core.
 If the software reads the values of the configuration registers through the APB bus, it will get the local current CSR values from the uDMA core, i.e., values corresponding to the current transfer; it will not get the configuration CSR values stored in the configuration interface of the peripheral.
@@ -200,8 +204,8 @@ To reduce the complexity of the backpropagating the stalls(delays) to the periph
 .. Looking at the effect on the single channels this may appear to be a significant limitation since it cuts the bandwidth in half.
    In real use cases this is never an issue since all the peripherals involve some type of serial to parallel conversions and none of the available peripherals are capable of producing data at full bandwidth capable of saturating the memory bandwidth not even during peaks.
 
-If the continuous mode is enabled for the RX channel by the uDMA peripheral, then after completing the Rx operation, the core will read the channel configuration from the peripheral and update its current CSR.
-Once the CSRs are updated, the core will automatically resume the RX operation as per the latest CSRs configuration.
+If continuous mode is enabled for the RX channel, the uDMA core loads the next buffer at the end of each one, and continues without software.
+See :ref:`udma_continuous_mode`.
 
 **L2 memory address Generation/Alignment**
 
@@ -363,9 +367,6 @@ uDMA core also support byte enable that mask the data so that specific bytes sho
 Each bit of byte enable corresponds to valid byte on data lines. For example, if the byte enale for 64 bit wide data line is 8'b00000001, the valid data is 64'b00000000_00000000_00000000_00000000_00000000_00000000_00000000_XXXXXXXX {X - 0/1}.
 The default byte enable mask is 0x0.
 
-If the continuous mode is enabled for the RX channel by the uDMA peripheral, then after completing the Rx operation, the core will read the channel configuration from the peripheral and update its current CSR.
-Once the CSRs are updated, the core will automatically resume the RX operation as per the given input.
-
 **RX Event**
 
 After pushing the last byte RX FIFO, uDMA UART raises an event to notify uDMA peripheral that all requested bytes has been transferred.
@@ -414,8 +415,8 @@ This sets the maximum bandwidth of a TX channel to 1/4th of the L2 bandwidth but
 
    Micro-DMA core Tx Channel Protocol
 
-If the continuous mode is enabled for the TX channel by the uDMA peripheral, then after completing the Tx operation, the core will read the channel configuration from the peripheral and update its current CSR.
-Once the CSRs are updated, the core will automatically resume the TX operation as per the latest CSRs configuration.
+If continuous mode is enabled for the TX channel, the uDMA core loads the next buffer at the end of each one, and continues without software.
+See :ref:`udma_continuous_mode`.
 
 L2 memory address Generation/Alignment logic is same as Rx channel.
 
@@ -662,10 +663,45 @@ For each transfer:
 - the start address must be in the range 0x1C00_0000 to 0x1C07_FFFF, and
 - the start address plus the transfer size, in bytes, must not exceed 0x1C08_0000.
 
+A transfer size of 0 is reserved, do not use, behaviour is UNDEFINED.
+
 .. warning::
    If any part of a buffer is outside L2 memory, the behaviour of the entire MCU is UNDEFINED.
    The uDMA subsystem does not check for this condition,
    and does not report it with an error, an event or a status bit.
+
+.. _udma_continuous_mode:
+
+Continuous Mode
+^^^^^^^^^^^^^^^
+
+In continuous mode, a channel transfers one buffer after another, without a new start by software.
+To use it, start the channel with CONTINUOUS = 1 and EN = 1 in its CFG CSR.
+
+The channel loads the next buffer together with its last L2 access to the current one.
+At that moment:
+
+- it reads the start address and size of the next buffer from the SADDR and SIZE CSRs, and
+- it raises its channel event.
+
+If software has not written these CSRs since the last time, the channel uses the same buffer again.
+To give each buffer its own address or size, write both CSRs after one channel event
+and before the next one.
+The new values apply to the buffer that starts at that next event.
+For example, the values written after the first event are used for the third buffer,
+because the second buffer has already been loaded.
+
+.. note::
+   The event of a TX channel means that the whole buffer has been read from L2 memory,
+   not that the peripheral has sent it.
+   The peripheral can still hold the last part of the buffer.
+
+To stop, write CONTINUOUS = 0 and EN = 0 to the CFG CSR.
+If the CSR has a DATASIZE field, write the same value to it as before.
+The channel finishes the buffer in progress, raises its event, and stops.
+
+While a channel runs in continuous mode, writing EN = 1 to its CFG CSR is reserved,
+do not use, behaviour is UNDEFINED.
 
 Pin Diagram
 ------------
