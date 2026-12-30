@@ -28,7 +28,8 @@ The CORE-V-MCU QSPI Master supports an implementation of the SPI and the QSPI (Q
 Due to the lack of a formal standard it is impossible to make a claim of compliance to the protocol.
 However, CORE-V-MCU’s QSPI interface is known to work with the Micron N25Q256A Serial NOR Flash Memory and *should* work with a large set of QSPI and SPI devices.
 
-The uDMA QSPI controller is actually a JEDEC SPI NOR Flash controller.
+The uDMA QSPI is a general-purpose SPI master.
+It is often used with serial flash memories, but it has no functions that are specific to them.
 
 Features
 --------
@@ -140,6 +141,12 @@ QSPI commands
 ^^^^^^^^^^^^^
 The actions of the QSPI master are controlled using a sequence of commands. The uDMA QSPI reads these commands from the L2 memory using a Tx channel of uDMA core. Below is the list of commands supported by the uDMA QSPI.
 
+These commands are instructions to the QSPI master itself, and are not sent to the external device.
+They are not the same as the opcodes of an SPI device, such as the "read" opcode of a flash memory.
+Opcodes are defined by the device: refer to its datasheet.
+To the QSPI master, an opcode is data like any other:
+software sends it with SPI_CMD_SEND_CMD or SPI_CMD_TX_DATA, and the QSPI master does not interpret it.
+
 +---------------------+-----------+------------------------------------------------------------------------------------------------+
 | Command             | Encoding  | Description                                                                                    |
 +=====================+===========+================================================================================================+
@@ -165,6 +172,7 @@ The actions of the QSPI master are controlled using a sequence of commands. The 
 | SPI_CMD_RPT_END     | 0xA       | Marks the end of a repeat block started by SPI_CMD_RPT.                                        |
 +---------------------+-----------+------------------------------------------------------------------------------------------------+
 | SPI_CMD_RX_CHECK    | 0xB       | Compares up to 16 bits of received data with an expected reference value.                      |
+|                     |           | **Note:** Only for use between SPI_CMD_RPT and SPI_CMD_RPT_END.                                |
 +---------------------+-----------+------------------------------------------------------------------------------------------------+
 | SPI_CMD_FULL_DUPL   | 0xC       | Enables full-duplex mode for simultaneous transmit and receive.                                |
 |                     |           | **Note:** Applicable only in standard SPI mode, not in Quad modes.                             |
@@ -218,7 +226,11 @@ Below is the detailed break-up of commands : -
 |                      |        | 0x0: Data captured on first clock edge                          |
 |                      |        | 0x1: Data captured on second clock edge                         |
 +----------------------+--------+-----------------------------------------------------------------+
-| CLKDIV               | 7:0    | Clock divider value; determines SPI(spi_clk_o) clock frequency  |
+| CLKDIV               | 7:0    | Clock divider; sets the frequency of the SPI clock (spi_clk_o)  |
+|                      |        | from the peripheral clock (periph_clk_i):                       |
+|                      |        |                                                                 |
+|                      |        | - 0x00: the frequency of the peripheral clock                   |
+|                      |        | - 0x01 to 0xFF: peripheral clock frequency / (2 x CLKDIV)       |
 +----------------------+--------+-----------------------------------------------------------------+
 
 Both master and slave must use the same CPOL/CPHA mode, otherwise data gets misaligned or corrupted.
@@ -238,11 +250,8 @@ Below table explains Master and Slave settings for different combination(Mode) o
 
 - SPI_CMD_SOT
 
-   uDMA QSPI takes system clock(clk_i) cycle defined programmable WAIT_CYC field of SPI_CMD_WAIT command to wait after chip select lines are updated based on the SPI_CMD_SOT configuration.
-
-   .. warning::
-      In the current implementation, the `WAIT_CYC` field of the `SPI_CMD_WAIT` command is used in place of the `CS_WAIT` field of the `SPI_CMD_SOT` command. 
-      When applied in the context of `SPI_CMD_SOT`, the `WAIT_CYC` field must, at all times, represent the required wait cycles. This add an extra constraint that `SPI_CMD_WAIT` should appear before `SPI_CMD_SOT`.
+   This command asserts a chip select line.
+   The next command starts at least CS_WAIT SPI clock cycles later.
 
 +----------------------+--------+------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                |
@@ -251,7 +260,7 @@ Below table explains Master and Slave settings for different combination(Mode) o
 |                      |        | Command to select the SPI device using the Chip Select     |
 |                      |        | field.                                                     |
 +----------------------+--------+------------------------------------------------------------+
-| CS_WAIT              | 15:8   | Programmable dummy cycles to wait after CS change          |
+| CS_WAIT              | 15:8   | Number of SPI clock cycles to wait after CS change         |
 +----------------------+--------+------------------------------------------------------------+
 | CS                   | 1:0    | Chip Select line to activate:                              |
 |                      |        |                                                            |
@@ -268,9 +277,7 @@ This command is used to sends COMMAND_DATA received from L2 memory to the extern
 
 The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 1 during Tx operation. In SPI mode spi_oe0_o is used and in case of QPI mode all enabled pins are used.
 The uDMA QSPI can be configured to perform either quad SPI reception(4 bit per cycle) or standard SPI reception(1 bit per cycle) depending on values of QPI field of SPI_CMD_SEND_CMD command.
-The input pins, spi_sdoX_o{X = 0 to 3}, will be updated based on the LSB field value of the SPI_CMD_SEND_CMD command. 
-   
-In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it reflects lsb bit of received data. In SPI mode, spi_sdo0_o reflects the data received from the external device.
+The most significant bit of the word is always sent first.
 
 +----------------------+--------+--------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                  |
@@ -285,11 +292,8 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 |                      |        | - 0x1: Use Quad SPI mode (4-bit data)                        |
 |                      |        |                                                              |
 +----------------------+--------+--------------------------------------------------------------+
-| LSB                  | 26:26  | Transfer bit order:                                          |
-|                      |        |                                                              |
-|                      |        | - 0x0: Transmit MSB first                                    |
-|                      |        | - 0x1: Transmit LSB first                                    |
-|                      |        |                                                              |
+| RESERVED             | 26:26  | Must be 0. 0x1 is reserved, do not use, behaviour is         |
+|                      |        | UNDEFINED.                                                   |
 +----------------------+--------+--------------------------------------------------------------+
 | BITS_WORD            | 19:16  | Number of bits in a word, minus one:                         |
 |                      |        |                                                              |
@@ -306,7 +310,7 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 
    uDMA QSPI supports the concept of introducing delay during transaction. There are two way to introduce delay: -
    `Event based delay` : In this mode uDMA QSPI halt its operation until it receives an event defined by WAIT_CYC field of SPI_CMD_WAIT, from the uDMA Core.
-   `Clock based delay` : In this mode uDMA QSPI consumes clock defined by WAIT_CYC field of SPI_CMD_WAIT.
+   `Clock based delay` : In this mode uDMA QSPI waits for the number of SPI clock cycles in the WAIT_CYC field of SPI_CMD_WAIT.
 
    The WAIT_TYPE field of SPI_CMD_WAIT decides between Event-based-delay and Clock-based-delay.
 
@@ -334,7 +338,7 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 
    This command inserts the number of dummy clock cycles set by the DUMMY_CYC field.
    Data received during these cycles is discarded and not stored in L2 memory.
-   Each SPI_CMD_DUMMY command inserts from 1 to 32 dummy cycles. Dummy commands are applicable only during RX operations.
+   Each SPI_CMD_DUMMY command inserts from 2 to 32 dummy cycles. Dummy commands are applicable only during RX operations.
 
 +----------------------+--------+------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                      |
@@ -346,7 +350,8 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 +----------------------+--------+------------------------------------------------------------------+
 | DUMMY_CYC            | 20:16  | Number of dummy clock cycles, minus one:                         |
 |                      |        |                                                                  |
-|                      |        | - 0x00: 1 cycle                                                  |
+|                      |        | - 0x00: reserved, do not use, behaviour is UNDEFINED.            |
+|                      |        | - 0x01: 2 cycles                                                 |
 |                      |        | - 0x07: 8 cycles                                                 |
 |                      |        | - 0x1F: 32 cycles                                                |
 +----------------------+--------+------------------------------------------------------------------+
@@ -355,11 +360,10 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 
    This command is used to sends the transmit data received from L2 memory via Tx channel of the uDMA core to the external device.
    The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 1 during Tx operation. In SPI mode spi_oe0_o is used and in case of QPI mode all enabled pins are used.
-   The uDMA QSPI can be configured to perform either quad SPI reception(4 bit per cycle) or standard SPI reception(1 bit per cycle) depending on values of QPI field of SPI_CMD_SEND_CMD command.
-   The input pins, spi_sdoX_o{X = 0 to 3}, will be updated based on the LSB field value of the SPI_CMD_SEND_CMD command. 
-   
-   In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it reflects lsb bit of received data. 
-   In SPI mode, spi_sdo0_o reflects the data received from the external device.
+   The uDMA QSPI can be configured to perform either quad SPI transfer(4 bit per cycle) or standard SPI transfer(1 bit per cycle) depending on values of QPI field of SPI_CMD_TX_DATA command.
+   In QPI mode, four bits are sent in each clock cycle. The LSB field selects whether the most or the least significant four bits of the word come first.
+   In both cases, spi_sdo3_o carries the most significant of the four bits, and spi_sdo0_o the least significant.
+   In SPI mode, spi_sdo0_o carries the data sent to the external device.
 
    uDMA QSPI after transmitting the data, it asserts ready signal of Tx DC FIFO. Tx DC FIFO when it has data, asserts the valid lines and put the data on the data lines at every clock cycle.
    The Tx DC FIFO shows readiness to receive data by asserting the ready signal.
@@ -402,10 +406,9 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 
    The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 0 during Rx operation. In SPI mode spi_oe1_o is used and in case of QPI mode all enabled pins are used.
    The uDMA QSPI can be configured to perform either quad SPI reception(4 bit per cycle) or standard SPI reception(1 bit per cycle) depending on values of QPI field of SPI_CMD_RX_DATA command.
-   The input pins, spi_sdiX_o{X = 0 to 3}, will be read based on the LSB field value of the SPI_CMD_RX_DATA command. 
-   
-   In QPI mode, if LSB is set to 0, then spi_sdi0_o will reflect msb bit else it reflects lsb bit of received data.
-   In SPI mode, spi_sdi1_o reflects the data received from the external device.
+   In QPI mode, four bits are received in each clock cycle. The LSB field selects whether the most or the least significant four bits of the word come first.
+   In both cases, spi_sdi3_i carries the most significant of the four bits, and spi_sdi0_i the least significant.
+   In SPI mode, spi_sdi1_i carries the data received from the external device.
 
    uDMA QSPI after reading the WORD_PER_TRANSF words, asserts valid signal of Rx DC FIFO. RC DC FIFO when it has enough space samples the data lines at every clock cycle provided that the valid line is asserted.
    The Rx DC FIFO shows readiness to receive data by asserting the ready signal.
@@ -444,8 +447,16 @@ In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it re
 - SPI_CMD_RPT
 
    This command allows the user to execute a sequence of commands repeatedly for RPT_CNT iterations. The sequence begins with SPI_CMD_RPT and ends with SPI_CMD_RPT_END.
-   All commands received between SPI_CMD_RPT and SPI_CMD_RPT_END are executed RPT_CNT times. The current QSPI implementation supports a maximum of six commands within a repeatable sequence. These commands are stored in an internal FIFO of depth six.
-   During execution, the uDMA QSPI reads the FIFO for RPT_CNT iterations and performs the corresponding operations. At each new SPI_CMD_RPT, the FIFO is cleared before storing the next command sequence to be repeated.
+   All commands received between SPI_CMD_RPT and SPI_CMD_RPT_END are executed RPT_CNT times.
+   If RPT_CNT is 0, they are not executed.
+
+   An SPI_CMD_RX_CHECK in the sequence can end the repetition early.
+   When the received data matches, the remaining commands of the sequence are skipped,
+   and execution continues with the command after SPI_CMD_RPT_END.
+
+   The sequence must hold 1 to 6 commands.
+   It must not contain another SPI_CMD_RPT, SPI_CMD_SETUP_UCA or SPI_CMD_SETUP_UCS.
+   Otherwise, behaviour is UNDEFINED.
 
 +----------------------+--------+------------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                            |
@@ -505,7 +516,26 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 
 - SPI_CMD_RX_CHECK
 
-   uDMA QSPI also provide the provision to check received data against the expected data. Refer to SPI_CMD_RX_CHECK description for more information.
+   This command receives one word and compares it with COMP_DATA, in the way set by CHECK_TYPE.
+   The received word is not written to L2 memory.
+
+   Use this command only between SPI_CMD_RPT and SPI_CMD_RPT_END.
+   Anywhere else, behaviour is UNDEFINED.
+   If the word matches, the repetition ends at once: see SPI_CMD_RPT.
+   The STATUS CSR shows whether the repetition ended because of a match.
+
+   A typical use is to read the status register of a flash memory until it is no longer busy:
+
+   - SPI_CMD_RPT (RPT_CNT = maximum number of reads)
+   - SPI_CMD_SOT
+   - SPI_CMD_SEND_CMD (read status register)
+   - SPI_CMD_RX_CHECK (CHECK_TYPE = 0x3, COMP_DATA = mask of the busy bit)
+   - SPI_CMD_EOT
+   - SPI_CMD_RPT_END
+   - SPI_CMD_EOT
+
+   A match skips the SPI_CMD_EOT inside the sequence, so chip select is still asserted.
+   The second SPI_CMD_EOT de-asserts it.
 
 +----------------------+--------+------------------------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                                        |
@@ -525,17 +555,18 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 +----------------------+--------+------------------------------------------------------------------------------------+
 | CHECK_TYPE           | 25:24  | Comparison mode:                                                                   |
 |                      |        |                                                                                    |
-|                      |        | - 0x0: Compare bit-by-bit                                                          |
-|                      |        | - 0x1: Check only 1s                                                               |
-|                      |        | - 0x2: Check only 0s                                                               |
-|                      |        | - 0x3: Checks if the set bit in COMP_DATA and received data are different.         |
+|                      |        | - 0x0: match if all bits are the same                                              |
+|                      |        | - 0x1: match if every bit that is 1 in COMP_DATA is received as 1                  |
+|                      |        | - 0x2: match if every bit that is 0 in COMP_DATA is received as 0                  |
+|                      |        | - 0x3: match if at least one bit that is 1 in COMP_DATA is received as 0           |
 +----------------------+--------+------------------------------------------------------------------------------------+
 | BITS_WORD            | 19:16  | Number of bits in a word, minus one:                                               |
 |                      |        |                                                                                    |
 |                      |        | - 0x7: 8 bits                                                                      |
 |                      |        | - 0xF: 16 bits                                                                     |
 +----------------------+--------+------------------------------------------------------------------------------------+
-| COMP_DATA            | 15:0   | Expected data to compare against received value                                    |
+| COMP_DATA            | 15:0   | Data to compare with the received word, aligned to bit 0.                          |
+|                      |        | If the word has 8 bits, bits 15:8 must be 0.                                       |
 +----------------------+--------+------------------------------------------------------------------------------------+
 
 - SPI_CMD_FULL_DUPL
@@ -572,6 +603,7 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 - SPI_CMD_SETUP_UCA
 
 The Rx and Tx channels of the uDMA core can be configured using either the channel configuration CSRs or the SPI_CMD_SETUP_UCA commands. Both methods have equal priority, and any new update will overwrite the previous configuration.
+Between SPI_CMD_RPT and SPI_CMD_RPT_END, this command is reserved, do not use, behaviour is UNDEFINED.
 
 +----------------------+--------+---------------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                               |
@@ -579,12 +611,16 @@ The Rx and Tx channels of the uDMA core can be configured using either the chann
 | SPI_CMD              | 31:28  | 0xD : SPI_CMD_SETUP_UCA                                                   |
 |                      |        | Sets the base address for the uDMA TX or RX buffer                        |
 +----------------------+--------+---------------------------------------------------------------------------+
+| TX_RXN               | 27:27  | Selects the channel:                                                      |
+|                      |        |                                                                           |
+|                      |        | - 0x0: Rx channel                                                         |
+|                      |        | - 0x1: Tx channel                                                         |
++----------------------+--------+---------------------------------------------------------------------------+
 | ADDR                 | 20:0   | L2 memory address (in bytes) to:                                          |
 |                      |        |                                                                           |
 |                      |        |- store received data                                                      |
 |                      |        |- read data that should be transferred                                     |
 |                      |        |                                                                           |
-|                      |        | TX_RXN field of SPI_CMD_SETUP_UCS command decides the transfer direction. |
 |                      |        | Depending on the value TX_RXN command field, it can                       |
 |                      |        | update the value of cfg_rx_startaddr_o or cfg_tx_startaddr_o pins.        |
 +----------------------+--------+---------------------------------------------------------------------------+
@@ -592,6 +628,7 @@ The Rx and Tx channels of the uDMA core can be configured using either the chann
 - SPI_CMD_SETUP_UCS
 
 The Rx and Tx channels of the uDMA core can be configured using either the channel configuration CSRs or the SPI_CMD_SETUP_UCS commands. Both methods have equal priority, and any new update will overwrite the previous configuration.
+Between SPI_CMD_RPT and SPI_CMD_RPT_END, this command is reserved, do not use, behaviour is UNDEFINED.
 
 +----------------------+--------+-----------------------------------------------------------------------+
 | Command Field        | Bits   | Description                                                           |
@@ -638,10 +675,9 @@ The uDMA QSPI can be configured to use in QPI or SPI mode depending on the value
 
 The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 0 during Rx operation. In SPI mode spi_oe1_o is used and in case of QPI mode all enabled pins are used.
 The uDMA QSPI can be configured to perform either quad SPI reception(4 bit per cycle) or standard SPI reception(1 bit per cycle) depending on values of QPI field of SPI_CMD_RX_DATA command.
-The input pins, spi_sdiX_o{X = 0 to 3}, will be read based on the LSB field value of the SPI_CMD_RX_DATA command. 
-   
-In QPI mode, if LSB is set to 0, then spi_sdi0_o will reflect msb bit else it reflects lsb bit of received data.
-In SPI mode, spi_sdi1_o reflects the data received from the external device.
+In QPI mode, four bits are received in each clock cycle. The LSB field selects whether the most or the least significant four bits of the word come first.
+In both cases, spi_sdi3_i carries the most significant of the four bits, and spi_sdi0_i the least significant.
+In SPI mode, spi_sdi1_i carries the data received from the external device.
 
 uDMA QSPI after reading the WORD_PER_TRANSF words, asserts valid signal of Rx DC FIFO. RC DC FIFO when it has enough space samples the data lines at every clock cycle provided that the valid line is asserted.
 The Rx DC FIFO shows readiness to receive data by asserting the ready signal.
@@ -649,27 +685,31 @@ The Rx DC FIFO shows readiness to receive data by asserting the ready signal.
 The following table illustrates a typical Rx command sequence used for receiving data from an external SPI device. The sequence configures the SPI interface,
 sends the command, inserts dummy cycles (if required), and finally receives data into memory before marking end of transfer.
 
+The opcode 0x0B is only an example. It means "fast read" to most flash memories.
+Most devices also need an address after such an opcode, which these examples leave out.
+Send it with more SPI_CMD_SEND_CMD commands, directly after the opcode.
+
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
 | Command             | L2 Memory Encoded Word| Description                                                                                    |
 +=====================+=======================+================================================================================================+
 | SPI_CMD_CFG         | 0x00000010            | Configure SPI clock polarity (CPOL), clock phase (CPHA), and clock divider (CLKDIV).           |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
-| SPI_CMD_WAIT        | 0x50000010            | Pause the sequence for 10(user defined) clock cycle. Useful for synchronization.               |
+| SPI_CMD_WAIT        | 0x5000010A            | Wait for 10 (user defined) SPI clock cycles. Useful for synchronization.                       |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
 | SPI_CMD_SOT         | 0x10000000            | Assert the Chip Select (CS) line to initiate the SPI transaction.                              |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
-| SPI_CMD_SEND_CMD    | 0x2000000B            | Send the command word (e.g., READ opcode) on the MOSI line.                                    |
+| SPI_CMD_SEND_CMD    | 0x2007000B            | Send 8 bits of data, 0x0B, on the MOSI line. Here, this is the opcode for the device.          |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
-| SPI_CMD_DUMMY       | 0x40000000            | Insert dummy clock cycles to align device response.                                            |
+| SPI_CMD_DUMMY       | 0x40070000            | Insert 8 dummy clock cycles to align device response.                                          |
 |                     |                       | **Note:** Required when external device mandates dummy cycles before valid data is output.     |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
-| SPI_CMD_RX_DATA     | 0x70000008            | Receive the data from the external device into memory.                                         |
+| SPI_CMD_RX_DATA     | 0x70070007            | Receive 8 words of 8 bits from the external device into memory.                                |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
 | SPI_CMD_EOT         | 0x90000000            | Mark end of transfer. Optionally de-assert CS and/or trigger end-of-transfer event.            |
 +---------------------+-----------------------+------------------------------------------------------------------------------------------------+
 
-The below sequence configures SPI, asserts the chip-select line, sends an instruction (0x0B), then uses a repeat block to receive
-data multiple times without replicating commands. This way, the Rx block (SPI_CMD_RX_DATA) is executed 3 times automatically, without re-encoding the same command multiple times in memory.
+The below sequence configures SPI, asserts the chip-select line, sends an opcode (0x0B), then uses a repeat block to receive
+data multiple times without replicating commands. This way, the Rx block (SPI_CMD_RX_DATA) is executed 3 times automatically and receives 24 bytes, without re-encoding the same command multiple times in memory.
 
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | Command           | L2 memory Encoded Word | Description                                                                     |
@@ -677,15 +717,15 @@ data multiple times without replicating commands. This way, the Rx block (SPI_CM
 | SPI_CMD_CFG       | 0x00000010             | Configure clock polarity, phase,                                                |
 |                   |                        | and divider.                                                                    |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_WAIT      | 0x50000010             | Pause the sequence for 10(user defined) clock cycle. Useful for synchronization.|
+| SPI_CMD_WAIT      | 0x5000010A             | Wait for 10 (user defined) SPI clock cycles. Useful for synchronization.        |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | SPI_CMD_SOT       | 0x10000000             | Assert the chip-select line.                                                    |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_SEND_CMD  | 0x2000000B             | Send an instruction word (0x0B).                                                |
+| SPI_CMD_SEND_CMD  | 0x2007000B             | Send 8 bits of data, 0x0B: the opcode for the device.                           |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | SPI_CMD_RPT       | 0x80000003             | Repeat the following block 3 times                                              |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_RX_DATA   | 0x70000008             | Receive data from external                                                      |
+| SPI_CMD_RX_DATA   | 0x70070007             | Receive 8 words of 8 bits from the external                                     |
 |                   |                        | device into memory.                                                             |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | SPI_CMD_RPT_END   | 0xA0000000             | End of repeat block.                                                            |
@@ -707,11 +747,14 @@ After sending the command to external QSPI device , the uDMA QSPI serves the nex
 When the uDMA receives SPI_CMD_TX_DATA command,  uDMA QSPI reads the valid signal from TX DC FIFO. If the valid signal is high then it reads the data lines else it waits for valid signal to go high. After reading the data from data lines and confirming SPI_CMD_TX_DATA command it transmits the data over output, spi_sdoX_o{X = 0 to 3}, lines.
 The uDMA QSPI can be configured to perform either quad SPI transfer(4 bit per cycle) or standard SPI transfer(1 bit per cycle) depending on values of QPI field of SPI_CMD_TX_DATA command.
 The uDMA QSPI drives output enable pin, spi_oeX_o{X = 0 to 3},  with value 1 during Tx operation. In standard spi mode spi_oe0_o and spi_sdo0_o pins are used, whereas in quad SPI mode all spi_oeX_o{X = 0 to 3} and spi_sdoX_o{X = 0 to 3} pins are used.
-The output pins, spi_sdoX_o{X = 0 to 3}, will be updated based on the LSB field value of the SPI_CMD_TX_DATA command. If LSB is set to 0, then spi_sdo0_o will be updated with msb bit else it is updated with lsb bit of transmit data.
-
-In QPI mode, if LSB is set to 0, then spi_sdo0_o will reflect msb bit else it reflects lsb bit of received data. In SPI mode, spi_sdo0_o reflects the data received from the external device.
+In QPI mode, four bits are sent in each clock cycle. The LSB field selects whether the most or the least significant four bits of the word come first.
+In both cases, spi_sdo3_o carries the most significant of the four bits, and spi_sdo0_o the least significant.
+In SPI mode, spi_sdo0_o carries the data sent to the external device.
 
 Below is the example command sequence for TX operation
+
+The opcode 0x02 is only an example. It means "page program" to most flash memories.
+Such an opcode also needs an address after it, which this example leaves out.
 
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | Command           | L2 memory Encoded Word | Description                                                                     |
@@ -719,15 +762,15 @@ Below is the example command sequence for TX operation
 | SPI_CMD_CFG       | 0x00000010             | Configure clock polarity,                                                       |
 |                   |                        | phase, and divider.                                                             |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_WAIT      | 0x50000010             | Pause the sequence for 10(user defined) clock cycle. Useful for synchronization.|
+| SPI_CMD_WAIT      | 0x5000010A             | Wait for 10 (user defined) SPI clock cycles. Useful for synchronization.        |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | SPI_CMD_SOT       | 0x10000000             | Assert the chip-select line.                                                    |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_SEND_CMD  | 0x2000009F             | Send an instruction or                                                          |
-| (optional)        |                        | address word if required.                                                       |
+| SPI_CMD_SEND_CMD  | 0x20070002             | Send 8 bits of data, 0x02: the opcode for the device.                           |
+| (optional)        |                        |                                                                                 |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
-| SPI_CMD_TX_DATA   | 0x60000010             | Transmit the data from L2                                                       |
-|                   |                        |  memory to external device.                                                     |
+| SPI_CMD_TX_DATA   | 0x6007000F             | Transmit 16 words of 8 bits from L2                                             |
+|                   |                        | memory to the external device.                                                  |
 +-------------------+------------------------+---------------------------------------------------------------------------------+
 | SPI_CMD_EOT       | 0x90000000             | End the transfer and                                                            |
 |                   |                        | optionally de-assert CS.                                                        |
@@ -1033,12 +1076,13 @@ STATUS
 +---------------+-------+------+------------+-------------------------------------------------------------+
 | Field         |  Bits | Type | Default    | Description                                                 |
 +===============+=======+======+============+=============================================================+
-| status        |   1:0 |   RO |            | 0x00: STAT_NONE                                             |
-|               |       |      |            | 0x01: STAT_MATCHED                                          |
-|               |       |      |            | 0x02: STAT_NOT_MATCHED                                      |
+| status        |   1:0 |   RO |            | The result of the last repetition (SPI_CMD_RPT):            |
 |               |       |      |            |                                                             |
-|               |       |      |            | The uDMA SDIO sets these status after comparing the receive |
-|               |       |      |            | data as per SPI_CMD_RX_CHECK settings                       |
+|               |       |      |            | - 0x00: STAT_NONE: none since reset, or not finished yet    |
+|               |       |      |            | - 0x01: STAT_MATCHED: ended early, because the data         |
+|               |       |      |            |   received by an SPI_CMD_RX_CHECK matched                   |
+|               |       |      |            | - 0x02: STAT_NOT_MATCHED: ended after RPT_CNT times,        |
+|               |       |      |            |   without a match                                           |
 +---------------+-------+------+--------------------------------------------------------------------------+
 
 Firmware Guidelines
