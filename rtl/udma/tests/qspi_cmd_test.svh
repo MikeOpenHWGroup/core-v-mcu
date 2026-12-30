@@ -38,6 +38,7 @@ class qspi_cmd_test extends udma_test_base;
     env.qspi_check_status(i);  // after reset
     modes_and_clocks(i);
     word_formats(i);
+    partial_accesses(i);
     short_commands(i);
     chip_select_wait(i);
     end_of_transfer(i);
@@ -108,6 +109,43 @@ class qspi_cmd_test extends udma_test_base;
     cmds.push_back(udma_env::qspi_eot());
     env.qspi_run(i, cmds, (op == SpiRxData) ? none : udma_env::random_bytes(bytes),
                  (op == SpiTxData) ? 0 : bytes, beat, $urandom_range(3, 0));
+  endtask
+
+  // TX_DATA that ends partway through an L2 access: its number of words is not a multiple of
+  // WORD_PER_TRANSF. The next command must start with a new access, in the same frame and in the
+  // next one.
+  task partial_accesses(int i);
+    spi_cmd_e    next_ops [3] = '{SpiSendCmd, SpiRxData, SpiFullDupl};
+    word_q_t     cmds;
+    int unsigned bits;
+    for (int unsigned per_beat = 2; per_beat <= 4; per_beat *= 2) begin
+      for (int unsigned words = 1; words < 2 * per_beat; words++) begin
+        if (words % per_beat == 0) continue;
+        foreach (next_ops[k]) begin
+          bits = (per_beat == 2 && $urandom_range(1, 0) == 1) ? 16 : 8;
+          cmds.delete();
+          cmds.push_back(random_cfg());
+          cmds.push_back(udma_env::qspi_sot(device_cs(i)));
+          cmds.push_back(udma_env::qspi_words(SpiTxData, 1'($urandom), 1'($urandom), bits,
+                                              per_beat, words));
+          if (next_ops[k] == SpiSendCmd) begin
+            cmds.push_back(udma_env::qspi_send(16'($urandom), 16));
+          end else if (next_ops[k] == SpiRxData) begin
+            cmds.push_back(udma_env::qspi_words(SpiRxData, 1'($urandom), 1'($urandom), bits,
+                                                per_beat, per_beat));
+          end
+          cmds.push_back(udma_env::qspi_eot());
+          env.qspi_run(i, cmds, udma_env::random_bytes(words * bits / 8),
+                       (next_ops[k] == SpiRxData) ? per_beat * bits / 8 : 0, per_beat * bits / 8,
+                       $urandom_range(3, 0));
+          // FULL_DUPL needs its own data from L2, so it follows in the next frame.
+          if (next_ops[k] == SpiFullDupl) begin
+            transfer(i, random_cfg(), device_cs(i), SpiFullDupl, 1'b0, 1'b0, bits, per_beat,
+                     per_beat);
+          end
+        end
+      end
+    end
   endtask
 
   // SEND_CMD and DUMMY. A dummy command of one clock is UNDEFINED.

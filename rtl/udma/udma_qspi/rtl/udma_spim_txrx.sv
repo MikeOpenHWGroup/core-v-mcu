@@ -683,7 +683,10 @@ module udma_spim_txrx
             else if(s_rx_sample_bits)
                 r_counter_bits <= s_rx_counter_bits;
 
-            if(s_tx_sample_transf)
+            // A TX command can end partway through an L2 access, but the next one starts a new access
+            if(s_tx_sample_in || s_sample_rx_in)
+                r_counter_transf <= 'h0;
+            else if(s_tx_sample_transf)
                 r_counter_transf <= s_tx_counter_transf;
             else if(s_rx_sample_transf)
                 r_counter_transf <= s_rx_counter_transf;

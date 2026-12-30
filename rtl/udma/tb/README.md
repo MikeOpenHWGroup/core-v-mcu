@@ -102,7 +102,7 @@ The tests are in `rtl/udma/tests`:
 | `uart_test` | TX and RX with every combination of data width, parity and stop bits, polled receive and parity errors, at 115200 baud |
 | `uart_baud_test` | One combination of baud rate, parity and stop bits; see below |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
-| `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
+| `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, `SPI_CMD_TX_DATA` that ends partway through an L2 access, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
 | `core_test` | Continuous mode on every UART, QSPI and I2C channel, and `CLR` on the UART and QSPI RX channels and the UART TX channel; see below |
