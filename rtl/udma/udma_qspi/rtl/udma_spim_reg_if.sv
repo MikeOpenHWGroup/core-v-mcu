@@ -213,7 +213,7 @@ module udma_spim_reg_if #(
                     end
                 end
             end
-            else if (cfg_valid_i & ~cfg_rwn_i)
+            if (cfg_valid_i & ~cfg_rwn_i)
             begin
                 case (s_wr_addr)
                 `REG_CMD_SADDR:

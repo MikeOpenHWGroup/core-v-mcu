@@ -46,6 +46,7 @@ class qspi_cmd_test extends udma_test_base;
     checks(i);
     poll(i);
     channel_setup(i);
+    register_writes(i);
   endtask
 
   // A chip select of port i that has no flash
@@ -371,5 +372,28 @@ class qspi_cmd_test extends udma_test_base;
       cmds.push_back(udma_env::qspi_eot());
       env.qspi_run(i, cmds, none, 0, 1, 0);
     end
+  endtask
+
+  // Software writes a register of the TX channel, while commands set up the RX channel. Some of the
+  // writes come in the same clock cycle as a command, and must not be lost.
+  task register_writes(int i);
+    word_q_t     cmds;
+    int unsigned writes, lost;
+    logic [1:0]  datasize;
+    logic [31:0] value;
+    repeat (300) cmds.push_back(udma_env::qspi_setup_uca(1'b0, l2_addr_t'($urandom)));
+    env.qspi_start(i, cmds, none, 0, 1, 0);
+    datasize = 2'd0;
+    while (env.sb.qspi_cmd[i].busy()) begin
+      datasize = (datasize == 2'd2) ? 2'd0 : datasize + 2'd1;
+      env.write_reg(IdQspi + i + 1, TxCfg, 32'(datasize) << 1);
+      env.read_reg(IdQspi + i + 1, TxCfg, value);
+      writes++;
+      if (value[2:1] != datasize) lost++;
+    end
+    env.qspi_finish(i);
+    check_eq($sformatf("QSPI%0d: register writes lost during SETUP_UCA commands", i), lost, 0);
+    check_count++;
+    if (writes < 50) tb_error($sformatf("QSPI%0d: only %0d register writes made", i, writes));
   endtask
 endclass
