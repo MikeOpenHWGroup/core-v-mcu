@@ -96,19 +96,27 @@ class qspi_cmd_test extends udma_test_base;
     transfer(i, udma_env::qspi_cfg(0, 0), device_cs(i), op, 1'b1, 1'b0, 8, 4, 65536);
   endtask
 
-  // One frame with one data command
+  // One frame with one data command. shorter makes the last L2 access that many bytes shorter than
+  // the others. The QSPI then sends fewer words. It must still receive whole accesses, so a
+  // receiving channel gets a smaller SIZE instead.
   task transfer(int i, logic [31:0] cfg, int cs, spi_cmd_e op, bit quad, bit lsb_first,
-                int unsigned bits, int unsigned per_beat, int unsigned words);
+                int unsigned bits, int unsigned per_beat, int unsigned words,
+                int unsigned shorter = 0, int unsigned cmd_misalign = 0);
     word_q_t     cmds;
     int unsigned beat, bytes;
     beat  = per_beat * bits / 8;
     bytes = words * bits / 8;
+    if (op == SpiTxData) begin
+      bytes -= shorter;
+      words  = bytes * 8 / bits;
+    end
     cmds.push_back(cfg);
     cmds.push_back(udma_env::qspi_sot(cs));
     cmds.push_back(udma_env::qspi_words(op, quad, lsb_first, bits, per_beat, words));
     cmds.push_back(udma_env::qspi_eot());
     env.qspi_run(i, cmds, (op == SpiRxData) ? none : udma_env::random_bytes(bytes),
-                 (op == SpiTxData) ? 0 : bytes, beat, $urandom_range(3, 0));
+                 (op == SpiTxData) ? 0 : bytes - shorter, beat, $urandom_range(3, 0),
+                 cmd_misalign);
   endtask
 
   // TX_DATA that ends partway through an L2 access: its number of words is not a multiple of
@@ -299,7 +307,8 @@ class qspi_cmd_test extends udma_test_base;
 
   // A loop with this many commands, and a frame after it. With four commands or more, each pass is
   // a frame of its own; with fewer, the loop is inside a frame.
-  task loop(int i, logic [31:0] cfg, int cs, int unsigned commands, int unsigned repeats);
+  task loop(int i, logic [31:0] cfg, int cs, int unsigned commands, int unsigned repeats,
+            int unsigned cmd_misalign = 0);
     word_q_t     cmds;
     int unsigned bytes;
     cmds.push_back(cfg);
@@ -323,7 +332,7 @@ class qspi_cmd_test extends udma_test_base;
     cmds.push_back(udma_env::qspi_eot());
     bytes = 2 * repeats;
     env.qspi_run(i, cmds, (commands inside {3, 6}) ? udma_env::random_bytes(bytes) : none,
-                 (commands == 1) ? 0 : bytes, 1, $urandom_range(3, 0));
+                 (commands == 1) ? 0 : bytes, 1, $urandom_range(3, 0), cmd_misalign);
     env.qspi_check_status(i);
   endtask
 

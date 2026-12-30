@@ -28,7 +28,12 @@ class random_uart_cfg;
   rand bit          two_stop;
   rand int unsigned length;
   rand int unsigned misalign;
+  rand bit          continuous;  // four buffers in continuous mode, and no length or misalign
 
+  constraint c_continuous {
+    continuous dist {0 := 7, 1 := 1};
+    continuous -> baud == 115200;
+  }
   constraint c_format {
     bits inside {[5:8]};
     misalign inside {[0:3]};
@@ -42,8 +47,11 @@ class random_uart_cfg;
   }
 
   function string convert2string();
-    return $sformatf("%0d baud, %0d bits, parity %0d, %0d stop, %0d bytes, misalign %0d", baud,
-                     bits, parity, two_stop ? 2 : 1, length, misalign);
+    string s;
+    s = $sformatf("%0d baud, %0d bits, parity %0d, %0d stop, ", baud, bits, parity,
+                  two_stop ? 2 : 1);
+    if (continuous) return {s, "continuous mode"};
+    return {s, $sformatf("%0d bytes, misalign %0d", length, misalign)};
   endfunction
 endclass
 
@@ -97,8 +105,10 @@ class random_spi_cfg;
   rand int unsigned bits;
   rand int unsigned per_beat;   // words in each L2 access
   rand int unsigned beats;
+  rand int unsigned shorter;    // bytes that the last L2 access is short of a full one
   rand int unsigned commands;   // for a loop
   rand int unsigned repeats;
+  rand int unsigned cmd_misalign;
 
   constraint c_loop { loop dist {0 := 3, 1 := 1}; }
   constraint c_op {
@@ -118,6 +128,13 @@ class random_spi_cfg;
     (clkdiv > 7) -> beats <= 16;
     (clkdiv > 31) -> beats <= 2;
   }
+  // The QSPI can only send whole words.
+  constraint c_shorter {
+    shorter < per_beat * bits / 8;
+    (op == SpiTxData) -> shorter % (bits / 8) == 0;
+    shorter dist {0 := 1, [1:3] :/ 1};
+  }
+  constraint c_cmd_misalign { cmd_misalign dist {0 := 1, [1:3] :/ 1}; }
   constraint c_repeats {
     commands inside {[1:6]};
     repeats dist {0 := 1, 1 := 2, [2:20] :/ 4};
@@ -127,11 +144,28 @@ class random_spi_cfg;
 
   function string convert2string();
     string s;
-    s = $sformatf("SPI device, clkdiv %0d, mode %0d, ", clkdiv, mode);
+    s = $sformatf("SPI device, clkdiv %0d, mode %0d, command misalign %0d, ", clkdiv, mode,
+                  cmd_misalign);
     if (loop) return {s, $sformatf("loop of %0d commands, %0d times", commands, repeats)};
-    return {s, $sformatf("%s, %s, %s first, %0d x %0d words of %0d bits", op.name(),
-                         quad ? "quad" : "single", lsb_first ? "LSB" : "MSB", beats, per_beat,
-                         bits)};
+    return {s, $sformatf("%s, %s, %s first, %0d x %0d words of %0d bits, %0d bytes short",
+                         op.name(), quad ? "quad" : "single", lsb_first ? "LSB" : "MSB", beats,
+                         per_beat, bits, shorter)};
+  endfunction
+endclass
+
+// Four buffers in continuous mode on one channel of a QSPI or an I2C
+class random_continuous_cfg;
+  typedef enum {Rx, Tx, Cmd} which_e;
+
+  rand bit          enable;  // or no such transfer this time
+  rand which_e      channel;
+  rand int unsigned beat;    // bytes in each L2 access, for the QSPI data channels
+
+  constraint c_enable { enable dist {0 := 5, 1 := 1}; }
+  constraint c_beat { beat inside {1, 2, 4}; }
+
+  function string convert2string();
+    return $sformatf("continuous mode, %s channel, %0d bytes in each access", channel.name(), beat);
   endfunction
 endclass
 
@@ -189,6 +223,7 @@ class random_test extends udma_test_base;
   local qspi_test     qspi;
   local qspi_cmd_test qspi_cmd;
   local i2c_test      i2c;
+  local core_test     core;
   local int           ports_running;
 
   task run();
@@ -196,10 +231,12 @@ class random_test extends udma_test_base;
     qspi     = new();
     qspi_cmd = new();
     i2c      = new();
+    core     = new();
     uart.env = env;
     qspi.env = env;
     qspi_cmd.env = env;
     i2c.env  = env;
+    core.env = env;
     env.enable_clocks();
     // Quad transfers need the flash's quad enable bit.
     fork
@@ -231,15 +268,22 @@ class random_test extends udma_test_base;
     random_uart_cfg c = new();
     while ($realtime < Budget && randomized(c.randomize(), $sformatf("UART%0d", i))) begin
       tb_info($sformatf("UART%0d: %s", i, c.convert2string()));
-      uart.full_duplex(i, c.baud, c.bits, c.parity, c.two_stop, c.length, c.misalign);
+      if (c.continuous) begin
+        env.uart_setup(i, c.baud, c.bits, c.parity, c.two_stop, 0);
+        core.uart_continuous(i);
+        uart.drain(i);
+      end else begin
+        uart.full_duplex(i, c.baud, c.bits, c.parity, c.two_stop, c.length, c.misalign);
+      end
     end
     ports_running--;
   endtask
 
   task qspi_port(int i);
-    random_qspi_cfg c = new();
-    random_spi_cfg  d = new();
-    logic [31:0]    cfg;
+    random_qspi_cfg       c = new();
+    random_spi_cfg        d = new();
+    random_continuous_cfg r = new();
+    logic [31:0]          cfg;
     while ($realtime < Budget && randomized(c.randomize(), $sformatf("QSPI%0d", i))) begin
       tb_info($sformatf("QSPI%0d: %s", i, c.convert2string()));
       cfg = udma_env::qspi_cfg(c.clkdiv, c.mode3 ? 3 : 0);
@@ -257,6 +301,14 @@ class random_test extends udma_test_base;
         default: tb_error($sformatf("QSPI%0d: no such operation", i));
       endcase
       if (randomized(d.randomize(), $sformatf("QSPI%0d", i))) spi_device(i, d);
+      if (randomized(r.randomize(), $sformatf("QSPI%0d", i)) && r.enable) begin
+        tb_info($sformatf("QSPI%0d: %s", i, r.convert2string()));
+        case (r.channel)
+          random_continuous_cfg::Rx: core.qspi_rx(i, r.beat);
+          random_continuous_cfg::Tx: core.qspi_tx(i, r.beat);
+          default:                   core.qspi_cmd(i);
+        endcase
+      end
     end
     ports_running--;
   endtask
@@ -268,15 +320,16 @@ class random_test extends udma_test_base;
     cfg = udma_env::qspi_cfg(d.clkdiv, d.mode);
     cs  = (i + d.cs_offset) % 4;
     if (d.loop) begin
-      qspi_cmd.loop(i, cfg, cs, d.commands, d.repeats);
+      qspi_cmd.loop(i, cfg, cs, d.commands, d.repeats, d.cmd_misalign);
     end else begin
       qspi_cmd.transfer(i, cfg, cs, d.op, d.quad, d.lsb_first, d.bits, d.per_beat,
-                        d.beats * d.per_beat);
+                        d.beats * d.per_beat, d.shorter, d.cmd_misalign);
     end
   endtask
 
   task i2c_port(int i);
-    random_i2c_cfg c = new();
+    random_i2c_cfg        c = new();
+    random_continuous_cfg r = new();
     while ($realtime < Budget && randomized(c.randomize(), $sformatf("I2C%0d", i))) begin
       tb_info($sformatf("I2C%0d: %s", i, c.convert2string()));
       if (c.missing) begin
@@ -286,6 +339,12 @@ class random_test extends udma_test_base;
         env.i2c_stretch(i, c.stretch, 12 * (c.div + 1) * env.sb.periph_period);  // three bits
         i2c.write_read(i, c.div, c.ptr, c.length, c.misalign, c.ten_bit);
         env.i2c_stretch(i, 0, 0);
+      end
+      if (randomized(r.randomize(), $sformatf("I2C%0d", i)) && r.enable) begin
+        tb_info($sformatf("I2C%0d: continuous mode, %s channel", i,
+                          (r.channel == random_continuous_cfg::Rx) ? "RX" : "TX"));
+        if (r.channel == random_continuous_cfg::Rx) core.i2c_rx(i);
+        else core.i2c_tx(i);
       end
     end
     ports_running--;

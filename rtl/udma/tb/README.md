@@ -105,7 +105,7 @@ The tests are in `rtl/udma/tests`:
 | `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, `SPI_CMD_TX_DATA` that ends partway through an L2 access, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
-| `core_test` | Continuous mode on every UART, QSPI and I2C channel, and `CLR` on the UART and QSPI RX channels and the UART TX channel; see below |
+| `core_test` | Continuous mode on every UART, QSPI and I2C channel; `CLR` on the UART and QSPI RX channels and the UART TX channel; QSPI transfers whose size is not a multiple of `DATASIZE`; and unaligned QSPI command lists; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -193,12 +193,27 @@ so the test reports an error if it was too slow itself.
 The scoreboard takes the next buffer from the registers at each channel event.
 It then checks the L2 accesses, the pins and the events as for any other transfer.
 
+### Odd sizes and unaligned command lists
+
+`core_test` runs the QSPI RX and TX channels with 2 and 4 bytes in each L2 access,
+for every size from one byte to three accesses, at every alignment.
+When the size is not a multiple of the access, the last access is shorter.
+The scoreboard reports a write to any byte outside the buffer.
+
+The uDMA core splits an unaligned access over two words.
+If the last access is short and fits in the first word,
+the core still makes a second write, with no byte enabled.
+The scoreboard accepts that write only there, and reports any other write with no byte enabled.
+
+The test also places QSPI command lists at each offset from a word boundary.
+
 ### Random transfers
 
 `random_test` picks the settings of each transfer with `randomize()`,
 from the constraints in `random_test.svh`:
 baud rates, dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
 which flash operation, QSPI word sizes, bit orders and repeat loops,
+continuous mode, odd sizes, unaligned QSPI command lists,
 10-bit I2C addresses, I2C clock stretching,
 and how often and for how long L2 grants requests.
 The constraints favor the edges of each range,
@@ -396,6 +411,7 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   and `I2C_WAIT_EV`.
 - `CLR` is not tested on the I2C channels, because its bit differs between the manual and the RTL
   (`I2C_CLR_BIT` in the known issues), nor on the QSPI TX and command channels.
+- Odd sizes are not tested in continuous mode.
 - These are not tested:
   - two QSPI chip selects at once
   - `I2C_CMD_WAIT` and `I2C_WAIT_EV` anywhere but between a STOP and a START, which is UNDEFINED

@@ -12,8 +12,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.6
 //
-// What the uDMA core does for every channel: continuous mode, and CLR. On both instances of the
-// UART, the QSPI and the I2C. Included by udma_tests_pkg.
+// What the uDMA core does for every channel: continuous mode, CLR, sizes that are not a multiple of
+// DATASIZE, and unaligned command lists. On both instances of the UART, the QSPI and the I2C.
+// Included by udma_tests_pkg.
 
 typedef struct {
   l2_addr_t    addr;
@@ -43,10 +44,7 @@ class core_test extends udma_test_base;
 
   task uart_port(int i);
     env.uart_setup(i, 115200.0, 8, 1'b0, 1'b0, 0);
-    fork
-      uart_tx(i);
-      uart_rx(i);
-    join
+    uart_continuous(i);
     uart_clear_tx(i);
     uart_clear_rx(i);
   endtask
@@ -58,6 +56,8 @@ class core_test extends udma_test_base;
     end
     qspi_cmd(i);
     qspi_clear_rx(i);
+    odd_sizes(i);
+    unaligned_commands(i);
   endtask
 
   task i2c_port(int i);
@@ -152,6 +152,13 @@ class core_test extends udma_test_base;
   // ------------------------------------------------------------------------------------------
   // UART
   // ------------------------------------------------------------------------------------------
+  task uart_continuous(int i);
+    fork
+      uart_tx(i);
+      uart_rx(i);
+    join
+  endtask
+
   task uart_tx(int i);
     run_buffers(env.sb.uart_tx[i], IdUart + i + 1, TxSaddr, 0, tx_buffers(12, 20, 1));
   endtask
@@ -324,6 +331,42 @@ class core_test extends udma_test_base;
     cmds.push_back(udma_env::qspi_words(SpiRxData, 1'b0, 1'b0, 8, 4, 16));
     cmds.push_back(udma_env::qspi_eot());
     env.qspi_run(i, cmds, none, 16, 4, 0);
+  endtask
+
+  // Every SIZE from one byte to three L2 accesses, at every alignment, with 2 and 4 bytes in each
+  // access. The scoreboard checks that nothing outside the buffer is written.
+  task odd_sizes(int i);
+    for (int unsigned beat = 2; beat <= 4; beat *= 2) begin
+      for (int unsigned misalign = 0; misalign < 4; misalign++) begin
+        for (int unsigned size = 1; size <= 3 * beat; size++) begin
+          odd_size(i, SpiRxData, beat, misalign, size);
+          odd_size(i, SpiTxData, beat, misalign, size);
+        end
+      end
+    end
+  endtask
+
+  // The QSPI must receive whole L2 accesses. The channel then writes only SIZE bytes to L2.
+  task odd_size(int i, spi_cmd_e op, int unsigned beat, int unsigned misalign, int unsigned size);
+    word_q_t     cmds;
+    int unsigned words;
+    words = (op == SpiRxData) ? (size + beat - 1) / beat * beat : size;
+    cmds  = frame_start(i);
+    cmds.push_back(udma_env::qspi_words(op, 1'b1, 1'b0, 8, beat, words));
+    cmds.push_back(udma_env::qspi_eot());
+    env.qspi_run(i, cmds, (op == SpiTxData) ? udma_env::random_bytes(size) : none,
+                 (op == SpiRxData) ? size : 0, beat, misalign);
+  endtask
+
+  // The command channel always reads 4 bytes, so each command is split over two words.
+  task unaligned_commands(int i);
+    for (int unsigned misalign = 1; misalign < 4; misalign++) begin
+      word_q_t cmds;
+      cmds = frame_start(i);
+      repeat ($urandom_range(20, 1)) cmds.push_back(udma_env::qspi_send(16'($urandom), 16));
+      cmds.push_back(udma_env::qspi_eot());
+      env.qspi_run(i, cmds, none, 0, 1, 0, misalign);
+    end
   endtask
 
   // ------------------------------------------------------------------------------------------

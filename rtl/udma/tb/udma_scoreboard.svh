@@ -37,6 +37,7 @@ class udma_channel;
     l2_addr_t addr;
     int unsigned size;
     int unsigned beat;
+    int unsigned last;  // bytes in the last beat, which can be shorter than the others
   } transfer_t;
 
   transfer_t   pending [$];  // the first entry is in progress
@@ -67,6 +68,7 @@ class udma_channel;
     t.addr = addr;
     t.size = size;
     t.beat = beat;
+    t.last = (size % beat == 0) ? beat : size % beat;
     pending.push_back(t);
     start_addr = addr;
     start_size = size;
@@ -94,6 +96,25 @@ class udma_channel;
       pending[0].addr += l2_addr_t'(bytes);
       pending[0].size -= bytes;
     end
+  endfunction
+
+  // RX: the byte at the start of the pending transfer has been written to L2. Returns 1 if it was
+  // the last one of a short, unaligned beat that would have needed a second word, at next_word,
+  // had it been full.
+  function bit written(output l2_addr_t next_word);
+    int unsigned beat, last;
+    int          offset;  // of the last beat, in its word
+    beat      = pending[0].beat;
+    last      = pending[0].last;
+    offset    = int'(pending[0].addr[1:0]) - int'(last) + 1;
+    next_word = {pending[0].addr[L2ByteAddrWidth-1:2], 2'b00} + l2_addr_t'(4);
+    written   = 1'b0;
+    if (pending[0].size == 1 && last != beat) begin
+      // The peripheral's data still fills the whole beat. The rest of it goes nowhere.
+      repeat (beat - last) if (rx_expected.size() != 0) void'(rx_expected.pop_front());
+      written = offset >= 0 && offset + int'(beat) > 4;
+    end
+    advance(1);
   endfunction
 
   // TX: consume a word read at addr. Returns 0 if this channel did not need it.
@@ -463,9 +484,18 @@ class udma_scoreboard;
     tb_error($sformatf("L2 read at 0x%06h does not belong to an active TX channel", addr));
   endfunction
 
+  // The next L2 write may have no byte enabled, if it is at this address.
+  bit       empty_write_due = 1'b0;
+  l2_addr_t empty_write_addr;
+
   function void on_l2_write(l2_addr_t addr, logic [31:0] data, logic [3:0] be);
     if (trace) tb_info($sformatf("L2 write 0x%06h = 0x%08h, be %04b", addr, data, be));
-    if (be == 4'h0) tb_error("L2 write with no byte enabled");
+    // The uDMA core splits an unaligned beat over two words. If the last beat is short and fits in
+    // the first word, the core still writes the second one, but with no byte enabled.
+    if (be == 4'h0 && !(empty_write_due && addr == empty_write_addr)) begin
+      tb_error($sformatf("L2 write at 0x%06h with no byte enabled", addr));
+    end
+    empty_write_due = 1'b0;
     for (int unsigned b = 0; b < 4; b++) begin
       if (be[b]) begin
         on_l2_write_byte(addr + l2_addr_t'(b), data[8*b +: 8] ^ {7'b0, l2_vif.fault_wdata});
@@ -483,7 +513,7 @@ class udma_scoreboard;
         for (int k = 0; k < 2; k++) begin
           if ((channels[i] == i2c_rx[k] && i2c_in_reset[k]) ||
               (channels[i] == qspi_rx[k] && spi_vif[k].failed)) begin
-            channels[i].advance(1);
+            empty_write_due = channels[i].written(empty_write_addr);
             return;
           end
         end
@@ -501,7 +531,7 @@ class udma_scoreboard;
           check_eq($sformatf("%s data at L2 0x%06h", channels[i].name, addr), {24'b0, data},
                    {24'b0, exp});
         end
-        channels[i].advance(1);
+        empty_write_due = channels[i].written(empty_write_addr);
         return;
       end
     end

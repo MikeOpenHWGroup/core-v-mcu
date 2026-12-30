@@ -362,15 +362,16 @@ class udma_env;
   //   rx_bytes  how many bytes they write to L2, 0 for none
   //   beat      bytes in each access to those buffers: 1, 2 or 4
   //   misalign  offset of those buffers from a word boundary, 0 to 3
+  //   cmd_misalign  the same for the command list
   task qspi_run(int i, word_q_t cmds, byte_q_t tx, int unsigned rx_bytes, int unsigned beat,
-                int unsigned misalign);
-    qspi_start(i, cmds, tx, rx_bytes, beat, misalign);
+                int unsigned misalign, int unsigned cmd_misalign = 0);
+    qspi_start(i, cmds, tx, rx_bytes, beat, misalign, cmd_misalign);
     qspi_finish(i);
   endtask
 
   // The first half of qspi_run: does not wait.
   task qspi_start(int i, word_q_t cmds, byte_q_t tx, int unsigned rx_bytes, int unsigned beat,
-                  int unsigned misalign);
+                  int unsigned misalign, int unsigned cmd_misalign = 0);
     byte_q_t     cmd_bytes;
     logic [31:0] channel_cfg;
     int unsigned slot;
@@ -383,7 +384,7 @@ class udma_env;
     if (tx.size() != 0) begin
       start_channel(slot, TxSaddr, store(tx, misalign), tx.size(), channel_cfg);
     end
-    start_channel(slot, CmdSaddr, store(cmd_bytes, 0), cmd_bytes.size(), 0);
+    start_channel(slot, CmdSaddr, store(cmd_bytes, cmd_misalign), cmd_bytes.size(), 0);
     @(posedge apb_vif.clk);  // the scoreboard has now seen it
   endtask
 
