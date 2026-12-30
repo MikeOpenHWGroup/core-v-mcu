@@ -203,9 +203,20 @@ class udma_scoreboard;
   word_q_t                qspi_tx_words [2];  // TX beats waiting for a TX_DATA command
   udma_flash_ref          flash_ref [2];
   byte_q_t                qspi_frame [2];     // bytes sent since chip select fell
+  // QSPI command decoder. A frame can span two command lists, so its state is kept.
   bit                     qspi_selected [2];
-  bit                     qspi_to_spi [2];    // the frame is for the SPI device, not the flash
-  byte_q_t                spi_expected [2];   // bytes the SPI device should receive
+  bit                     qspi_to_flash [2];  // the frame is for the flash, not the SPI device
+  logic [1:0]             qspi_cs [2];
+  int unsigned            qspi_rx_idx [2];    // bytes received since chip select fell
+  logic [31:0]            qspi_config [2];    // the last CFG command
+  int unsigned            qspi_wait [2];      // SPI clocks to wait before the next pin activity
+  bit                     qspi_in_loop [2];   // between RPT and RPT_END
+  int unsigned            qspi_repeats [2];
+  word_q_t                qspi_loop [2];      // the commands of the loop
+  spi_status_e            qspi_status [2];    // STATUS once all commands so far have finished
+  // In this many frames, the SPI device sends SpiBusy instead of its usual reply. A test sets it.
+  int unsigned            spi_busy_reads [2];
+  bit                     spi_busy [2];       // this is such a frame
   bit                     i2c_started [2];    // predicted bus state
   bit                     i2c_in_reset [2];   // SETUP.RESET is set
   // The bus did not do what was expected. The rest of its activity is ignored until
@@ -245,8 +256,7 @@ class udma_scoreboard;
       channels.push_back(i2c_rx[i]);
       channels.push_back(i2c_tx[i]);
       flash_ref[i] = new();
-      qspi_selected[i] = 1'b0;
-      qspi_to_spi[i]   = 1'b0;
+      reset_qspi(i);
       reset_i2c(i);
       i2c_in_reset[i] = 1'b0;
       i2c_failed[i]   = 1'b0;
@@ -322,11 +332,18 @@ class udma_scoreboard;
         actual_events[i]++;
         check_count++;
         sample_event(i);
-        if (actual_events[i] > expected_events[i]) begin
+        if (actual_events[i] > expected_events[i] && !qspi_failed_line(i)) begin
           tb_error({"unexpected ", event_name(i)});
         end
       end
     end
+  endfunction
+
+  // Does this event line belong to a QSPI that has failed, and that env.qspi_recover has not reset
+  // yet?
+  function bit qspi_failed_line(int unsigned line);
+    if (line < 4 * IdQspi || line >= 4 * IdI2c) return 1'b0;
+    return spi_vif[instance_of(line)].failed;
   endfunction
 
   // Each peripheral has four event lines, and lines 4*k to 4*k+3 belong to peripheral k. The
@@ -392,9 +409,11 @@ class udma_scoreboard;
     foreach (channels[i]) begin
       if (channels[i].is_rx && channels[i].busy() && channels[i].pending[0].addr == addr) begin
         bytes_to_l2++;
-        // The buffer of a read that a soft reset aborts may hold anything.
+        // The buffer of a read that a soft reset aborts may hold anything. So may that of a QSPI
+        // that has failed.
         for (int k = 0; k < 2; k++) begin
-          if (channels[i] == i2c_rx[k] && i2c_in_reset[k]) begin
+          if ((channels[i] == i2c_rx[k] && i2c_in_reset[k]) ||
+              (channels[i] == qspi_rx[k] && spi_vif[k].failed)) begin
             channels[i].advance(1);
             return;
           end
@@ -430,16 +449,6 @@ class udma_scoreboard;
         end else begin
           exp = uart_tx_expected[i].pop_front();
           check_eq($sformatf("UART%0d transmitted character", i), {24'b0, got}, {24'b0, exp});
-        end
-      end
-      while (spi_vif[i].received.size() != 0) begin
-        logic [7:0] got, exp;
-        got = spi_vif[i].received.pop_front();
-        if (spi_expected[i].size() == 0) begin
-          tb_error($sformatf("SPI device %0d received unexpected byte 0x%02h", i, got));
-        end else begin
-          exp = spi_expected[i].pop_front();
-          check_eq($sformatf("SPI device %0d received byte", i), {24'b0, got}, {24'b0, exp});
         end
       end
       while (i2c_vif[i].observed.size() != 0) begin
@@ -737,51 +746,258 @@ class udma_scoreboard;
     end
   endfunction
 
-  // Decode a QSPI command buffer against the flash reference.
+  // ------------------------------------------------------------------------------------------
+  // QSPI commands
+  // ------------------------------------------------------------------------------------------
+  // Decode a QSPI command buffer into the pin activity, the received data and the events.
   function void predict_qspi(int i, int unsigned slot);
     byte_q_t     q;
     logic [31:0] cmd;
-    int unsigned rx_idx;
-    q      = read_buffer(slot, CmdSaddr);
-    rx_idx = 0;
+    bit          unused_match;
+    q = read_buffer(slot, CmdSaddr);
     for (int unsigned p = 0; p + 3 < q.size(); p += 4) begin
       cmd = {q[p+3], q[p+2], q[p+1], q[p]};
       cov.spi_command(i, cmd);
-      case (spi_op(cmd))
-        SpiCfg, SpiDummy, SpiWait: ;  // these carry no data
-        SpiSot: begin
-          qspi_frame[i].delete();
-          qspi_selected[i] = 1'b1;
-          rx_idx           = 0;
-          qspi_to_spi[i]   = (spi_cs(cmd) == SpiDeviceCs);
-          // Each flash is wired to the chip select with its instance number.
-          if (int'(spi_cs(cmd)) != i && !qspi_to_spi[i]) begin
-            tb_error($sformatf("QSPI%0d: no device on this CS", i));
-          end
+      if (spi_op(cmd) == SpiRpt) begin
+        qspi_in_loop[i] = 1'b1;
+        qspi_repeats[i] = spi_repeats(cmd);
+        qspi_loop[i].delete();
+      end else if (spi_op(cmd) == SpiRptEnd) begin
+        qspi_in_loop[i] = 1'b0;
+        predict_qspi_loop(i);
+      end else if (qspi_in_loop[i]) begin
+        if (spi_op(cmd) inside {SpiSetupUca, SpiSetupUcs}) begin
+          tb_error($sformatf("QSPI%0d: a channel setup command in a loop is UNDEFINED", i));
         end
-        SpiSendCmd: push_frame(i, {16'h0, spi_command_data(cmd)}, spi_word_bits(cmd));
-        SpiTxData: predict_qspi_tx_data(i, cmd);
-        SpiRxData: predict_qspi_rx_data(i, cmd, rx_idx);
-        SpiFullDupl: begin
-          if (!qspi_to_spi[i] || spi_lsb(cmd)) begin
-            tb_error($sformatf("QSPI%0d: this full-duplex command is not modelled", i));
-          end
-          predict_qspi_tx_data(i, cmd);
-          predict_qspi_rx_data(i, cmd, rx_idx);
+        qspi_loop[i].push_back(cmd);
+      end else begin
+        if (spi_op(cmd) == SpiRxCheck) begin
+          tb_error($sformatf("QSPI%0d: SPI_CMD_RX_CHECK outside a loop is UNDEFINED", i));
         end
-        SpiEot: begin
-          if (spi_event_gen(cmd)) expected_events[event_line(IdQspi + i, EvQspiEndOfTransfer)]++;
-          if (!spi_keep_cs(cmd) && qspi_selected[i]) begin
-            if (qspi_to_spi[i]) begin
-              foreach (qspi_frame[i][k]) spi_expected[i].push_back(qspi_frame[i][k]);
-            end else begin
-              flash_ref[i].finish(qspi_frame[i]);
-            end
-            qspi_selected[i] = 1'b0;
-          end
+        predict_qspi_command(i, slot, cmd, unused_match);
+      end
+    end
+    // If chip select is low already, the device may have to send its first bit now.
+    if (spi_vif[i].selected && !spi_vif[i].frame.cpha && spi_vif[i].clock_no == 0) begin
+      spi_vif[i].drive_next();
+    end
+  endfunction
+
+  // Run the loop. A matching RX_CHECK ends it, without the commands after it.
+  function void predict_qspi_loop(int i);
+    bit matched;
+    if (!(qspi_loop[i].size() inside {[1:6]})) begin
+      tb_error($sformatf("QSPI%0d: a loop of %0d commands is UNDEFINED", i, qspi_loop[i].size()));
+      return;
+    end
+    matched = 1'b0;
+    for (int unsigned n = 0; n < qspi_repeats[i] && !matched; n++) begin
+      foreach (qspi_loop[i][k]) if (!matched) begin
+        predict_qspi_command(i, IdQspi + i + 1, qspi_loop[i][k], matched);
+      end
+    end
+    qspi_status[i] = matched ? StatMatched : StatNotMatched;
+    cov.cg_spi_loop.sample(qspi_loop[i].size(), matched);
+  endfunction
+
+  // matched is set by an RX_CHECK that finds what it looks for.
+  function void predict_qspi_command(int i, int unsigned slot, logic [31:0] cmd,
+                                     output bit matched);
+    logic [31:0] received;
+    spi_pin_t    pin;
+    matched = 1'b0;
+    if (spi_op(cmd) inside {SpiSendCmd, SpiDummy, SpiTxData, SpiRxData, SpiRxCheck, SpiFullDupl} &&
+        !qspi_selected[i]) begin
+      tb_error($sformatf("QSPI%0d: command 0x%08h without a chip select", i, cmd));
+    end
+    case (spi_op(cmd))
+      SpiCfg: qspi_config[i] = cmd;
+      SpiSot: predict_qspi_sot(i, cmd);
+      SpiSendCmd: begin
+        predict_spi_word(i, spi_short_word_bits(cmd), spi_qpi(cmd), 1'b0, 1'b1, 1'b0,
+                         32'(spi_command_data(cmd)), 32'h0);
+        push_frame(i, 32'(spi_command_data(cmd)), spi_short_word_bits(cmd));
+      end
+      SpiDummy: begin
+        pin        = new_pin(PinDummy);
+        pin.clocks = spi_word_bits(cmd);
+        expect_spi(i, pin);
+      end
+      SpiWait: if (!spi_wait_is_event(cmd)) qspi_wait[i] += spi_wait_cycles(cmd);
+      SpiTxData, SpiRxData, SpiFullDupl: predict_qspi_data(i, cmd);
+      SpiRxCheck: begin
+        received = next_reply(i, spi_short_word_bits(cmd));
+        predict_spi_word(i, spi_short_word_bits(cmd), spi_qpi(cmd), spi_lsb(cmd), 1'b0, 1'b1,
+                         32'h0, received);
+        matched = spi_check_matches(cmd, received[15:0]);
+        cov.cg_spi_check_result.sample(cmd[25:24], matched);
+      end
+      SpiEot: begin
+        if (spi_event_gen(cmd)) expected_events[event_line(IdQspi + i, EvQspiEndOfTransfer)]++;
+        if (!spi_keep_cs(cmd) && qspi_selected[i]) begin
+          pin      = new_pin(PinDeselect);
+          expect_spi(i, pin);
+          if (qspi_to_flash[i]) flash_ref[i].finish(qspi_frame[i]);
+          qspi_selected[i] = 1'b0;
         end
-        default: tb_error($sformatf("QSPI%0d: command 0x%0h is not modelled", i, cmd[31:28]));
-      endcase
+      end
+      // These two do what writes to the channel's registers would do.
+      SpiSetupUca: shadow[{5'(slot), spi_setup_tx(cmd) ? TxSaddr : RxSaddr}] = 32'(l2_addr_t'(cmd));
+      SpiSetupUcs: begin
+        logic [6:0] base;
+        base = spi_setup_tx(cmd) ? TxSaddr : RxSaddr;
+        shadow[{5'(slot), base + 7'h4}] = 32'(cmd[19:0]);
+        shadow[{5'(slot), base + 7'h8}] = {29'h0, cmd[26:25], 1'b0};
+        if (spi_setup_tx(cmd)) begin
+          start_channel(qspi_tx[i], ChQspiTx, i, slot, base);
+          collect_qspi_tx(i, slot);
+        end else begin
+          start_channel(qspi_rx[i], ChQspiRx, i, slot, base);
+        end
+      end
+      default: tb_error($sformatf("QSPI%0d: command 0x%0h is not modelled", i, cmd[31:28]));
+    endcase
+  endfunction
+
+  function void predict_qspi_sot(int i, logic [31:0] cmd);
+    spi_pin_t pin;
+    if (qspi_selected[i]) begin
+      // After an EOT that keeps chip select, SOT only waits.
+      if (spi_cs(cmd) != qspi_cs[i]) begin
+        tb_error($sformatf("QSPI%0d: two chip selects at once are not modelled", i));
+      end
+    end else begin
+      pin        = new_pin(PinSelect);
+      pin.cs     = spi_cs(cmd);
+      pin.cpol   = qspi_config[i][9];
+      pin.cpha   = qspi_config[i][8];
+      pin.period = qspi_period(i);
+      expect_spi(i, pin);
+      qspi_frame[i].delete();
+      qspi_selected[i] = 1'b1;
+      qspi_cs[i]       = spi_cs(cmd);
+      qspi_rx_idx[i]   = 0;
+      qspi_to_flash[i] = (int'(spi_cs(cmd)) == i);
+      spi_busy[i]      = (spi_busy_reads[i] != 0);
+      if (spi_busy[i]) spi_busy_reads[i]--;
+    end
+    qspi_wait[i] = spi_cs_wait(cmd);
+  endfunction
+
+  // The period of the SPI clock, for the CLKDIV of the last CFG command
+  function realtime qspi_period(int i);
+    int unsigned clkdiv;
+    clkdiv = 32'(qspi_config[i][7:0]);
+    return periph_period * ((clkdiv == 0) ? 1 : 2 * clkdiv);
+  endfunction
+
+  // An item for the plan, with every other field 0
+  function spi_pin_t new_pin(spi_pin_e kind);
+    spi_pin_t pin;
+    pin = '{kind: kind, default: '0};
+    return pin;
+  endfunction
+
+  function void expect_spi(int i, spi_pin_t pin);
+    pin.wait_clocks = qspi_wait[i];
+    qspi_wait[i]    = 0;
+    spi_vif[i].plan.items.push_back(pin);
+  endfunction
+
+  function void predict_spi_word(int i, int unsigned bits, bit quad, bit lsb_first,
+                                 bit dut_sends, bit device_sends, logic [31:0] sent,
+                                 logic [31:0] reply);
+    spi_pin_t pin;
+    if (qspi_to_flash[i] && lsb_first) begin
+      tb_error($sformatf("QSPI%0d: the flash has no LSB first", i));
+    end
+    pin              = new_pin(PinWord);
+    pin.bits         = bits;
+    pin.clocks       = quad ? bits / 4 : bits;
+    pin.quad         = quad;
+    pin.lsb_first    = lsb_first;
+    pin.dut_sends    = dut_sends;
+    pin.device_sends = device_sends;
+    pin.sent         = sent & (32'hFFFF_FFFF >> (32 - bits));
+    pin.reply        = reply;
+    expect_spi(i, pin);
+  endfunction
+
+  // The next word of the reply of the flash or the SPI device, most significant byte first
+  function logic [31:0] next_reply(int i, int unsigned bits);
+    logic [31:0] word;
+    logic [7:0]  reply;
+    word = '0;
+    for (int unsigned b = 0; b < bits / 8; b++) begin
+      if (qspi_to_flash[i]) reply = flash_ref[i].response(qspi_frame[i], qspi_rx_idx[i]);
+      else reply = spi_busy[i] ? SpiBusy : spi_response(qspi_rx_idx[i]);
+      word = {word[23:0], reply};
+      qspi_rx_idx[i]++;
+    end
+    return word;
+  endfunction
+
+  // TX_DATA, RX_DATA and FULL_DUPL
+  function void predict_qspi_data(int i, logic [31:0] cmd);
+    int unsigned bits, wpb, beat_bytes;
+    bit          sends, receives, quad;
+    logic [31:0] tx_beat, rx_beat, sent, reply;
+    bits       = spi_word_bits(cmd);
+    wpb        = spi_words_per_beat(cmd);
+    sends      = spi_op(cmd) != SpiRxData;
+    receives   = spi_op(cmd) != SpiTxData;
+    quad       = spi_qpi(cmd) && spi_op(cmd) != SpiFullDupl;
+    beat_bytes = qspi_rx[i].busy() ? qspi_rx[i].pending[$].beat : 4;
+    tx_beat    = '0;
+    rx_beat    = '0;
+    if (qspi_to_flash[i] && sends && receives) begin
+      tb_error($sformatf("QSPI%0d: the flash has no full duplex", i));
+    end
+    for (int unsigned w = 0; w < spi_words(cmd); w++) begin
+      if (sends && w % wpb == 0) begin  // the first word of a beat
+        if (qspi_tx_words[i].size() == 0) begin
+          tb_error($sformatf("QSPI%0d: TX_DATA needs more data than the TX channel holds", i));
+          return;
+        end
+        tx_beat = qspi_tx_words[i].pop_front();
+      end
+      sent  = tx_beat >> slot_shift(w, wpb);
+      reply = receives ? next_reply(i, bits) : 32'h0;
+      predict_spi_word(i, bits, quad, spi_lsb(cmd), sends, receives, sent, reply);
+      if (sends) push_frame(i, sent, bits);
+      rx_beat |= reply << slot_shift(w, wpb);
+      if (receives && w % wpb == wpb - 1) begin  // the last word of a beat
+        for (int unsigned b = 0; b < beat_bytes; b++) begin
+          qspi_rx[i].rx_expected.push_back(rx_beat[8*b +: 8]);
+        end
+        rx_beat = '0;
+      end
+    end
+  endfunction
+
+  function void reset_qspi(int i);
+    qspi_selected[i] = 1'b0;
+    qspi_config[i]   = '0;
+    qspi_wait[i]     = 0;
+    qspi_in_loop[i]  = 1'b0;
+    qspi_status[i]   = StatNone;
+    spi_busy_reads[i] = 0;
+    qspi_tx_words[i].delete();
+  endfunction
+
+  // Start again after a failure that has been reported and a reset of the QSPI.
+  function void recover_qspi(int i);
+    int unsigned first;
+    reset_qspi(i);
+    qspi_rx[i].rx_expected.delete();
+    qspi_rx[i].pending.delete();
+    qspi_tx[i].pending.delete();
+    qspi_tx[i].second_half = 1'b0;
+    qspi_cmd[i].pending.delete();
+    qspi_cmd[i].second_half = 1'b0;
+    first = event_line(IdQspi + i, EvQspiRxDone);
+    for (int unsigned line = first; line < first + 4; line++) begin
+      expected_events[line] = actual_events[line];
     end
   endfunction
 
@@ -797,50 +1013,6 @@ class udma_scoreboard;
     slot_in_beat = w % wpb;
     slot_bits    = 32 / wpb;
     return slot_in_beat * slot_bits;
-  endfunction
-
-  function void predict_qspi_tx_data(int i, logic [31:0] cmd);
-    int unsigned words, bits, wpb;
-    logic [31:0] beat;
-    words = spi_words(cmd);
-    bits  = spi_word_bits(cmd);
-    wpb   = spi_words_per_beat(cmd);
-    beat  = '0;
-    for (int unsigned w = 0; w < words; w++) begin
-      if (w % wpb == 0) begin  // the first word of a beat
-        if (qspi_tx_words[i].size() == 0) begin
-          tb_error($sformatf("QSPI%0d: TX_DATA needs more data than the TX channel holds", i));
-          return;
-        end
-        beat = qspi_tx_words[i].pop_front();
-      end
-      push_frame(i, beat >> slot_shift(w, wpb), bits);
-    end
-  endfunction
-
-  function void predict_qspi_rx_data(int i, logic [31:0] cmd, ref int unsigned rx_idx);
-    int unsigned words, bits, wpb, beat_bytes;
-    logic [31:0] beat, word;
-    words      = spi_words(cmd);
-    bits       = spi_word_bits(cmd);
-    wpb        = spi_words_per_beat(cmd);
-    beat       = '0;
-    beat_bytes = qspi_rx[i].busy() ? qspi_rx[i].pending[$].beat : 4;
-    for (int unsigned w = 0; w < words; w++) begin
-      word = '0;
-      for (int unsigned b = 0; b < bits / 8; b++) begin
-        word = {word[23:0], qspi_to_spi[i] ? spi_response(rx_idx) :
-                                             flash_ref[i].response(qspi_frame[i], rx_idx)};
-        rx_idx++;
-      end
-      beat |= word << slot_shift(w, wpb);
-      if (w % wpb == wpb - 1) begin  // the last word of a beat
-        for (int unsigned b = 0; b < beat_bytes; b++) begin
-          qspi_rx[i].rx_expected.push_back(beat[8*b +: 8]);
-        end
-        beat = '0;
-      end
-    end
   endfunction
 
   // ------------------------------------------------------------------------------------------
@@ -873,10 +1045,10 @@ class udma_scoreboard;
         if (verbose) tb_error($sformatf("UART%0d: %0d characters never transmitted", i,
                                         uart_tx_expected[i].size()));
       end
-      if (spi_expected[i].size() != 0) begin
+      if (spi_vif[i].plan.items.size() != 0) begin
         idle = 1'b0;
-        if (verbose) tb_error($sformatf("SPI device %0d: %0d bytes never received", i,
-                                        spi_expected[i].size()));
+        if (verbose) tb_error($sformatf("QSPI%0d: %0d words or chip select changes never seen", i,
+                                        spi_vif[i].plan.items.size()));
       end
       if (i2c_expected[i].size() != 0) begin
         idle = 1'b0;

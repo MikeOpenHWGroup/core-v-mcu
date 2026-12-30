@@ -36,7 +36,7 @@ class qspi_test extends udma_test_base;
     logic [31:0] cfg;
     logic [23:0] addr;
     for (int unsigned mode3 = 0; mode3 < 2; mode3++) begin
-      cfg  = udma_env::qspi_cfg(2, mode3[0]);
+      cfg  = udma_env::qspi_cfg(2, 3 * mode3);
       addr = {8'($urandom), 8'($urandom), 8'h00};
       fork
         program_page(0, cfg, addr, 256, QspiPacked, 1'b1, 0);
@@ -72,7 +72,7 @@ class qspi_test extends udma_test_base;
     logic [31:0] cfg;
     logic [23:0] addr;
     for (int unsigned mode3 = 0; mode3 < 2; mode3++) begin
-      cfg = udma_env::qspi_cfg($urandom_range(6, 2), mode3[0]);
+      cfg = udma_env::qspi_cfg($urandom_range(6, 2), 3 * mode3);
       read_register(i, cfg, 8'h9F, 3);  // device ID
       set_quad_enable(i, cfg);
 

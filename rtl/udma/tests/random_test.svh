@@ -47,9 +47,9 @@ class random_uart_cfg;
   endfunction
 endclass
 
-// One QSPI operation, with the flash or with the SPI device
+// One QSPI operation with the flash
 class random_qspi_cfg;
-  typedef enum {ProgramRead, Read, FullDuplex, EraseRead} op_e;
+  typedef enum {ProgramRead, Read, EraseRead} op_e;
 
   rand op_e          op;
   rand int unsigned  clkdiv;  // SPI_CMD_CFG.CLKDIV
@@ -61,8 +61,7 @@ class random_qspi_cfg;
   rand bit [23:0]    addr;
 
   constraint c_op {
-    op dist {ProgramRead := 4, Read := 2, FullDuplex := 3, EraseRead := 1};
-    (op == FullDuplex) -> !quad;  // the RTL has no quad full duplex
+    op dist {ProgramRead := 4, Read := 2, EraseRead := 1};
   }
   // The flash drives read data 7 ns after the clock falls, so a divider below 2 could be too fast
   // for it, which would not be a bug in the RTL.
@@ -82,6 +81,57 @@ class random_qspi_cfg;
     return $sformatf("%s at 0x%06h, clkdiv %0d, mode %0d, %s, %s, %0d bytes, misalign %0d",
                      op.name(), addr, clkdiv, mode3 ? 3 : 0, quad ? "quad" : "single",
                      layout.name(), length, misalign);
+  endfunction
+endclass
+
+// One frame with the SPI device, which has every SPI mode, word size and bit order,
+// or a repeat loop
+class random_spi_cfg;
+  rand bit          loop;
+  rand spi_cmd_e    op;         // for a frame
+  rand int unsigned clkdiv;
+  rand int unsigned mode;
+  rand int unsigned cs_offset;  // from the flash's chip select
+  rand bit          quad;
+  rand bit          lsb_first;
+  rand int unsigned bits;
+  rand int unsigned per_beat;   // words in each L2 access
+  rand int unsigned beats;
+  rand int unsigned commands;   // for a loop
+  rand int unsigned repeats;
+
+  constraint c_loop { loop dist {0 := 3, 1 := 1}; }
+  constraint c_op {
+    op inside {SpiTxData, SpiRxData, SpiFullDupl};
+    (op == SpiFullDupl) -> !quad;  // the RTL has no quad full duplex
+  }
+  constraint c_frame {
+    mode inside {[0:3]};
+    cs_offset inside {[1:3]};
+    clkdiv dist {[0:1] :/ 3, [2:7] :/ 4, [8:31] :/ 2, [32:255] :/ 1};
+  }
+  constraint c_words {
+    bits inside {8, 16, 32};
+    per_beat inside {1, 2, 4};
+    per_beat * bits <= 32;
+    beats dist {1 := 2, [2:15] :/ 3, [16:63] :/ 3, [64:100] :/ 1};
+    (clkdiv > 7) -> beats <= 16;
+    (clkdiv > 31) -> beats <= 2;
+  }
+  constraint c_repeats {
+    commands inside {[1:6]};
+    repeats dist {0 := 1, 1 := 2, [2:20] :/ 4};
+    (clkdiv > 7) -> repeats <= 5;
+    (clkdiv > 31) -> repeats <= 2;
+  }
+
+  function string convert2string();
+    string s;
+    s = $sformatf("SPI device, clkdiv %0d, mode %0d, ", clkdiv, mode);
+    if (loop) return {s, $sformatf("loop of %0d commands, %0d times", commands, repeats)};
+    return {s, $sformatf("%s, %s, %s first, %0d x %0d words of %0d bits", op.name(),
+                         quad ? "quad" : "single", lsb_first ? "LSB" : "MSB", beats, per_beat,
+                         bits)};
   endfunction
 endclass
 
@@ -135,23 +185,26 @@ class random_test extends udma_test_base;
   // No new operation starts after this much simulated time.
   localparam realtime Budget = 30ms;
 
-  local uart_test uart;
-  local qspi_test qspi;
-  local i2c_test  i2c;
-  local int       ports_running;
+  local uart_test     uart;
+  local qspi_test     qspi;
+  local qspi_cmd_test qspi_cmd;
+  local i2c_test      i2c;
+  local int           ports_running;
 
   task run();
     uart     = new();
     qspi     = new();
+    qspi_cmd = new();
     i2c      = new();
     uart.env = env;
     qspi.env = env;
+    qspi_cmd.env = env;
     i2c.env  = env;
     env.enable_clocks();
     // Quad transfers need the flash's quad enable bit.
     fork
-      qspi.set_quad_enable(0, udma_env::qspi_cfg(4, 1'b0));
-      qspi.set_quad_enable(1, udma_env::qspi_cfg(4, 1'b0));
+      qspi.set_quad_enable(0, udma_env::qspi_cfg(4, 0));
+      qspi.set_quad_enable(1, udma_env::qspi_cfg(4, 0));
     join
     ports_running = 6;
     fork
@@ -185,10 +238,11 @@ class random_test extends udma_test_base;
 
   task qspi_port(int i);
     random_qspi_cfg c = new();
+    random_spi_cfg  d = new();
     logic [31:0]    cfg;
     while ($realtime < Budget && randomized(c.randomize(), $sformatf("QSPI%0d", i))) begin
       tb_info($sformatf("QSPI%0d: %s", i, c.convert2string()));
-      cfg = udma_env::qspi_cfg(c.clkdiv, c.mode3);
+      cfg = udma_env::qspi_cfg(c.clkdiv, c.mode3 ? 3 : 0);
       case (c.op)
         random_qspi_cfg::ProgramRead: begin
           qspi.program_page(i, cfg, c.addr, c.length, c.layout, c.quad, c.misalign);
@@ -196,15 +250,29 @@ class random_test extends udma_test_base;
         end
         random_qspi_cfg::Read: qspi.read_data(i, cfg, c.addr, c.length, c.layout, c.quad,
                                               c.misalign);
-        random_qspi_cfg::FullDuplex: qspi.full_duplex(i, cfg, c.length, c.layout, c.misalign);
         random_qspi_cfg::EraseRead: begin
           qspi.erase_sector(i, cfg, c.addr);
           qspi.read_data(i, cfg, c.addr, c.length, c.layout, c.quad, c.misalign);
         end
         default: tb_error($sformatf("QSPI%0d: no such operation", i));
       endcase
+      if (randomized(d.randomize(), $sformatf("QSPI%0d", i))) spi_device(i, d);
     end
     ports_running--;
+  endtask
+
+  task spi_device(int i, random_spi_cfg d);
+    logic [31:0] cfg;
+    int          cs;
+    tb_info($sformatf("QSPI%0d: %s", i, d.convert2string()));
+    cfg = udma_env::qspi_cfg(d.clkdiv, d.mode);
+    cs  = (i + d.cs_offset) % 4;
+    if (d.loop) begin
+      qspi_cmd.loop(i, cfg, cs, d.commands, d.repeats);
+    end else begin
+      qspi_cmd.transfer(i, cfg, cs, d.op, d.quad, d.lsb_first, d.bits, d.per_beat,
+                        d.beats * d.per_beat);
+    end
   endtask
 
   task i2c_port(int i);

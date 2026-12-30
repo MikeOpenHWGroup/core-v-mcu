@@ -100,8 +100,8 @@ module udma_tb_top #(
     .udma_apb_pready      (apb_if.pready),
     .udma_apb_pslverr     (apb_if.pslverr),
     .events_o             (event_if.dut_events),
-    .event_valid_i        (1'b0),
-    .event_data_i         (8'h0),
+    .event_valid_i        (event_if.id_valid),
+    .event_data_i         (event_if.id),
     .event_ready_o        (),
     .efpga_data_tx_valid_o(),
     .efpga_data_tx_ready_i(1'b0),
@@ -144,17 +144,25 @@ module udma_tb_top #(
     end
   end
 
-  // Each QSPI port has a flash, on the chip select with the port's own number, and an SPI device.
+  // Each QSPI port has a flash, on the chip select with the port's own number, and an SPI device
+  // on the others.
   for (genvar i = 0; i < 2; i++) begin : gen_qspi
     localparam int unsigned Clk = `PERIO_QSPIM0_CLK + i * `PERIO_QSPIM_NPORTS;
     localparam int unsigned Csn = `PERIO_QSPIM0_CSN0 + i * `PERIO_QSPIM_NPORTS;
     localparam int unsigned Io = `PERIO_QSPIM0_DATA0 + i * `PERIO_QSPIM_NPORTS;
     udma_flash_if vif ();
-    udma_spi_if   spi_vif (.rst_n(model_rst_n));
     wire [3:0] io;
+    udma_spi_if spi_vif (
+      .rst_n   (model_rst_n),
+      .sclk    (perio_out[Clk]),
+      .cs_n    (perio_out[Csn +: 4]),
+      .io      (io),
+      .flash_cs(2'(i))
+    );
     for (genvar k = 0; k < 4; k++) begin : gen_io
       pullup (io[k]);
       assign io[k]           = perio_oe[Io+k] ? perio_out[Io+k] : 1'bz;
+      assign io[k]           = spi_vif.drive_en[k] ? spi_vif.drive[k] : 1'bz;
       assign perio_in[Io+k]  = io[k] ^ (k == 1 && vif.fault_io);
       assign perio_in[Csn+k] = 1'b0;
     end
@@ -177,10 +185,6 @@ module udma_tb_top #(
     assign vif.peek_data = i_flash.mem[vif.peek_addr];
     initial env.flash_vif[i] = vif;
 
-    assign spi_vif.sclk = perio_out[Clk];
-    assign spi_vif.cs_n = perio_out[Csn+int'(SpiDeviceCs)];
-    assign spi_vif.mosi = io[0];
-    assign io[1]        = spi_vif.cs_n ? 1'bz : spi_vif.miso;
     initial env.spi_vif[i] = spi_vif;
   end
 

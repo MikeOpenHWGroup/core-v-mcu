@@ -281,58 +281,170 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // QSPI
   // ------------------------------------------------------------------------------------------
-  static function logic [31:0] qspi_cfg(int unsigned clkdiv, bit mode3);
-    return {22'h0, mode3, mode3, 8'(clkdiv)};
+  // The commands, with their fields named and ordered as in the User Manual
+  // mode is the SPI mode, 0 to 3: its two bits are CPOL and CPHA.
+  static function logic [31:0] qspi_cfg(int unsigned clkdiv, int unsigned mode);
+    return {SpiCfg, 18'h0, 2'(mode), 8'(clkdiv)};
   endfunction
 
-  static function logic [31:0] qspi_send(logic [15:0] data, int unsigned bits);
-    return {4'h2, 7'h0, 5'(bits - 1), data};
+  static function logic [31:0] qspi_sot(int cs, int unsigned cs_wait = 0);
+    return {SpiSot, 12'h0, 8'(cs_wait), 6'h0, 2'(cs)};
+  endfunction
+
+  static function logic [31:0] qspi_send(logic [15:0] data, int unsigned bits, bit quad = 1'b0);
+    return {SpiSendCmd, quad, 6'h0, 5'(bits - 1), data};
   endfunction
 
   static function logic [31:0] qspi_dummy(int unsigned clocks);
-    return {4'h4, 7'h0, 5'(clocks - 1), 16'h0};
+    return {SpiDummy, 7'h0, 5'(clocks - 1), 16'h0};
+  endfunction
+
+  static function logic [31:0] qspi_wait_cycles(int unsigned cycles);
+    return {SpiWait, 18'h0, 2'd1, 8'(cycles)};
+  endfunction
+
+  static function logic [31:0] qspi_wait_event(int unsigned line);
+    return {SpiWait, 18'h0, 2'd0, 6'h0, 2'(line)};
   endfunction
 
   static function logic [31:0] qspi_data(logic [3:0] op, bit quad, qspi_layout_e layout,
                                          int unsigned bytes);
-    return {op, quad, 4'b0000, (layout == QspiPacked) ? 2'b10 : 2'b00, 5'd7, 16'(bytes - 1)};
+    return qspi_words(op, quad, 1'b0, 8, (layout == QspiPacked) ? 4 : 1, bytes);
   endfunction
 
-  // Run one chip-select frame and wait for its end-of-transfer event.
+  // TX_DATA, RX_DATA or FULL_DUPL with any kind of word
+  //   per_beat  words in each L2 access: 1, 2 or 4
+  static function logic [31:0] qspi_words(logic [3:0] op, bit quad, bit lsb_first,
+                                          int unsigned bits, int unsigned per_beat,
+                                          int unsigned words);
+    return {op, quad, lsb_first, 3'b000, 2'($clog2(per_beat)), 5'(bits - 1), 16'(words - 1)};
+  endfunction
+
+  static function logic [31:0] qspi_rpt(int unsigned count);
+    return {SpiRpt, 12'h0, 16'(count)};
+  endfunction
+
+  static function logic [31:0] qspi_rpt_end();
+    return {SpiRptEnd, 28'h0};
+  endfunction
+
+  static function logic [31:0] qspi_rx_check(bit quad, bit lsb_first, int unsigned check_type,
+                                             int unsigned bits, logic [15:0] comp_data);
+    return {SpiRxCheck, quad, lsb_first, 2'(check_type), 4'h0, 4'(bits - 1), comp_data};
+  endfunction
+
+  static function logic [31:0] qspi_eot(bit keep_cs = 1'b0, bit event_gen = 1'b1);
+    return {SpiEot, 26'h0, keep_cs, event_gen};
+  endfunction
+
+  static function logic [31:0] qspi_setup_uca(bit tx, l2_addr_t addr);
+    return {SpiSetupUca, tx, 6'h0, 21'(L2Base | 32'(addr))};
+  endfunction
+
+  static function logic [31:0] qspi_setup_ucs(bit tx, int unsigned beat, int unsigned size);
+    return {SpiSetupUcs, tx, 2'($clog2(beat)), 25'(size)};
+  endfunction
+
+  // Run one chip-select frame and wait until it has finished.
   // body holds the commands between SOT and EOT. cs is the chip select: the flash's by default.
   task qspi_frame(int i, logic [31:0] cfg, word_q_t body, byte_q_t tx, int unsigned rx_bytes,
                   qspi_layout_e layout, int unsigned misalign, int cs = -1);
-    word_q_t     cmds;
+    word_q_t cmds;
+    cmds.push_back(cfg);
+    cmds.push_back(qspi_sot(cs < 0 ? i : cs));
+    foreach (body[k]) cmds.push_back(body[k]);
+    cmds.push_back(qspi_eot());
+    qspi_run(i, cmds, tx, rx_bytes, (layout == QspiPacked) ? 4 : 1, misalign);
+  endtask
+
+  // Have QSPI i carry out a list of commands, and wait until it has finished.
+  //   tx        the bytes that the commands send from L2, if any
+  //   rx_bytes  how many bytes they write to L2, 0 for none
+  //   beat      bytes in each access to those buffers: 1, 2 or 4
+  //   misalign  offset of those buffers from a word boundary, 0 to 3
+  task qspi_run(int i, word_q_t cmds, byte_q_t tx, int unsigned rx_bytes, int unsigned beat,
+                int unsigned misalign);
+    qspi_start(i, cmds, tx, rx_bytes, beat, misalign);
+    qspi_finish(i);
+  endtask
+
+  // The first half of qspi_run: does not wait.
+  task qspi_start(int i, word_q_t cmds, byte_q_t tx, int unsigned rx_bytes, int unsigned beat,
+                  int unsigned misalign);
     byte_q_t     cmd_bytes;
     logic [31:0] channel_cfg;
-    int unsigned slot, eot, target, n;
+    int unsigned slot;
     slot        = IdQspi + i + 1;
-    eot         = event_line(IdQspi + i, EvQspiEndOfTransfer);
-    channel_cfg = (layout == QspiPacked) ? 32'h4 : 32'h0;
-
-    cmds.push_back(cfg);
-    cmds.push_back({4'h1, 26'h0, 2'(cs < 0 ? i : cs)});  // SOT
-    foreach (body[k]) cmds.push_back(body[k]);
-    cmds.push_back(32'h9000_0001);         // EOT with event
+    channel_cfg = $clog2(beat) << 1;
     foreach (cmds[k]) for (int b = 0; b < 4; b++) cmd_bytes.push_back(cmds[k][8*b +: 8]);
-
     if (rx_bytes != 0) begin
       start_channel(slot, RxSaddr, alloc(rx_bytes, misalign), rx_bytes, channel_cfg);
     end
     if (tx.size() != 0) begin
       start_channel(slot, TxSaddr, store(tx, misalign), tx.size(), channel_cfg);
     end
-    target = sb.expected_events[eot] + 1;
     start_channel(slot, CmdSaddr, store(cmd_bytes, 0), cmd_bytes.size(), 0);
+    @(posedge apb_vif.clk);  // the scoreboard has now seen it
+  endtask
 
-    n = 0;
-    while (sb.actual_events[eot] < target && n < 200000) begin
+  // The second half. If the QSPI hangs, or does something unexpected on its pins, the error is
+  // reported and the QSPI is reset, so that the next command list gets a fresh start.
+  task qspi_finish(int i);
+    // The QSPI has hung if its pins are silent for this long before the commands are finished. The
+    // longest correct silence is 3.3 ms: a wait of 255 cycles, with CLKDIV = 255.
+    localparam realtime QspiHangTime = 5ms;
+    int unsigned eot, activity;
+    realtime     last_activity;
+    eot           = event_line(IdQspi + i, EvQspiEndOfTransfer);
+    activity      = spi_vif[i].activity;
+    last_activity = $realtime;
+    while (!spi_vif[i].failed && $realtime - last_activity < QspiHangTime &&
+           (spi_vif[i].plan.items.size() != 0 || sb.qspi_rx[i].busy() || sb.qspi_cmd[i].busy() ||
+            sb.actual_events[eot] < sb.expected_events[eot])) begin
       @(posedge apb_vif.clk);
-      n++;
+      if (spi_vif[i].activity != activity) begin
+        activity      = spi_vif[i].activity;
+        last_activity = $realtime;
+      end
     end
-    if (sb.actual_events[eot] < target) tb_error($sformatf("QSPI%0d: no end-of-transfer", i));
-    if (rx_bytes != 0) wait_channel(sb.qspi_rx[i], 20000);
-    wait_cycles(20);
+    if (!spi_vif[i].failed && $realtime - last_activity >= QspiHangTime) begin
+      spi_vif[i].fail("the QSPI has hung");
+    end
+    if (spi_vif[i].failed) begin
+      qspi_recover(i);
+    end else begin
+      #(10 * sb.qspi_period(i));
+      wait_cycles(20);
+    end
+  endtask
+
+  // Check STATUS. Only valid when the QSPI has finished its commands.
+  task qspi_check_status(int i);
+    logic [31:0] status;
+    read_reg(IdQspi + i + 1, QspiStatus, status);
+    check_eq($sformatf("QSPI%0d STATUS", i), status, 32'(sb.qspi_status[i]));
+    sb.cov.cg_spi_status.sample(sb.qspi_status[i]);
+  endtask
+
+  // Stop the channels and reset the QSPI. A SETUP_UCS command can start a channel again before the
+  // reset, so the channels are cleared once more after it.
+  task qspi_recover(int i);
+    qspi_clear_channels(i);
+    write_reg(0, CtrlRst, 32'h1 << (IdQspi + i));
+    wait_cycles(100);
+    write_reg(0, CtrlRst, 32'h0);
+    wait_cycles(50);
+    qspi_clear_channels(i);
+    wait_cycles(50);
+    spi_vif[i].restart();
+    sb.recover_qspi(i);
+  endtask
+
+  task qspi_clear_channels(int i);
+    localparam logic [31:0] CfgClr = 32'h40;
+    write_reg(IdQspi + i + 1, CmdCfg, CfgClr);
+    write_reg(IdQspi + i + 1, TxCfg, CfgClr);
+    write_reg(IdQspi + i + 1, RxCfg, CfgClr);
   endtask
 
   // ------------------------------------------------------------------------------------------

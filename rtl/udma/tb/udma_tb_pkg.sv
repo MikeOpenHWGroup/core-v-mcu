@@ -31,14 +31,46 @@ package udma_tb_pkg;
     logic       nack;  // level of the acknowledge bit
   } bus_item_t;
 
-  // Each QSPI port has a flash on the chip select with the port's number, and a full-duplex SPI
-  // device on this one.
+  // Each QSPI port has a flash on the chip select with the port's number, and an SPI device that
+  // answers on the other three. The tests use this one unless the choice matters.
   localparam logic [1:0] SpiDeviceCs = 2'd3;
 
-  // Byte n of every frame that the SPI device sends.
+  // Byte n of every frame that the SPI device sends. No two of 256 bytes in a row are the same.
   function automatic logic [7:0] spi_response(int unsigned n);
-    return 8'(n * 29 + 195);
+    return 8'(n * 29 + 194);
   endfunction
+
+  // What the SPI device sends while it plays a busy flash: the busy bit is bit 0, which is 0 in
+  // spi_response(0).
+  localparam logic [7:0] SpiBusy = 8'h03;
+
+  // What the scoreboard expects on the pins of a QSPI port, in order
+  typedef enum logic [1:0] {PinSelect, PinWord, PinDummy, PinDeselect} spi_pin_e;
+
+  typedef struct {
+    spi_pin_e    kind;
+    int unsigned wait_clocks;  // at least this many SPI clocks after the item before
+    // PinSelect: a chip select falls
+    logic [1:0]  cs;
+    bit          cpol;
+    bit          cpha;
+    realtime     period;       // of the SPI clock
+    // PinWord and PinDummy
+    int unsigned clocks;
+    // PinWord. In full duplex, both sides send.
+    int unsigned bits;
+    bit          quad;
+    bit          lsb_first;
+    bit          dut_sends;
+    bit          device_sends;
+    logic [31:0] sent;         // the word that the DUT must send
+    logic [31:0] reply;        // the word that the device sends
+  } spi_pin_t;
+
+  // A class for the same reason as udma_l2_mem below
+  class udma_spi_plan;
+    spi_pin_t items [$];
+  endclass
 
   // udma_subsystem's L2_ADDR_WIDTH (word address bits), as soc_domain sets it in the SoC.
   // Byte addresses, and so the channels' SADDR registers, have two more bits.
@@ -178,6 +210,49 @@ package udma_tb_pkg;
   function automatic logic [1:0] spi_cs(logic [31:0] cmd);  // SOT
     return cmd[1:0];
   endfunction
+
+  // SOT: CS_WAIT, in SPI clocks
+  function automatic int unsigned spi_cs_wait(logic [31:0] cmd);
+    return 32'(cmd[15:8]);
+  endfunction
+
+  // SEND_CMD and RX_CHECK: BITS_WORD has only four bits, because their words have up to 16 bits
+  function automatic int unsigned spi_short_word_bits(logic [31:0] cmd);
+    return 32'(cmd[19:16]) + 1;
+  endfunction
+
+  function automatic bit spi_wait_is_event(logic [31:0] cmd);  // WAIT: WAIT_TYPE is 0
+    return cmd[9:8] == 2'd0;
+  endfunction
+
+  function automatic int unsigned spi_wait_cycles(logic [31:0] cmd);  // WAIT
+    return 32'(cmd[7:0]);
+  endfunction
+
+  function automatic int unsigned spi_repeats(logic [31:0] cmd);  // RPT: RPT_CNT
+    return 32'(cmd[15:0]);
+  endfunction
+
+  // RX_CHECK: does the received word match COMP_DATA, for this CHECK_TYPE?
+  function automatic bit spi_check_matches(logic [31:0] cmd, logic [15:0] received);
+    logic [15:0] comp;
+    comp = cmd[15:0];
+    case (cmd[25:24])
+      2'd0:    return received == comp;
+      2'd1:    return (received & comp) == comp;   // every 1 in COMP_DATA is received as 1
+      2'd2:    return (received | comp) == comp;   // every 0 in COMP_DATA is received as 0
+      default: return (received & comp) != comp;   // some 1 in COMP_DATA is received as 0
+    endcase
+  endfunction
+
+  function automatic bit spi_setup_tx(logic [31:0] cmd);  // SETUP_UCA and SETUP_UCS: TX_RXN
+    return cmd[27];
+  endfunction
+
+  // QSPI STATUS values, named as in the User Manual
+  typedef enum logic [1:0] {
+    StatNone = 2'd0, StatMatched = 2'd1, StatNotMatched = 2'd2
+  } spi_status_e;
 
   function automatic bit spi_keep_cs(logic [31:0] cmd);  // EOT: KEEP_CHIP_SELECT
     return cmd[1];

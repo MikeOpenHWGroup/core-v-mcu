@@ -170,7 +170,9 @@ class udma_coverage;
 
   covergroup cg_spi_sot with function sample(logic [31:0] cmd);
     cp_cs: coverpoint cmd[1:0] {bins cs[] = {[0:3]};}
-    cp_cs_wait: coverpoint cmd[15:8] {bins none = {0}; bins some = {[1:255]};}
+    cp_cs_wait: coverpoint cmd[15:8] {
+      bins zero = {0}; bins to_254 = {[1:254]}; bins max = {255};
+    }
   endgroup
 
   covergroup cg_spi_eot with function sample(logic [31:0] cmd);
@@ -179,14 +181,11 @@ class udma_coverage;
     x_event_cs: cross cp_event, cp_cs;
   endgroup
 
-  // BITS_WORD holds the number of bits minus one. For SEND_CMD it is 19:16, and bit 20 must be 0.
+  // BITS_WORD holds the number of bits minus one. SEND_CMD always sends the MSB first.
   covergroup cg_spi_send_cmd with function sample(logic [31:0] cmd);
     cp_lanes: coverpoint cmd[27] {bins single = {0}; bins quad = {1};}
-    cp_order: coverpoint cmd[26] {bins msb_first = {0}; bins lsb_first = {1};}
-    cp_bits: coverpoint cmd[20:16] {
-      bins bits_8 = {7}; bins bits_16 = {15}; bins other = {[0:6], [8:14]};
-    }
-    x_lanes_order: cross cp_lanes, cp_order;
+    cp_bits: coverpoint cmd[19:16] {bins bits_8 = {7}; bins bits_16 = {15};}
+    x_lanes_bits: cross cp_lanes, cp_bits;
   endgroup
 
   // TX_DATA, RX_DATA and FULL_DUPL. Full duplex has no quad mode.
@@ -203,7 +202,6 @@ class udma_coverage;
     }
     cp_bits: coverpoint bits_word {
       bins bits_8 = {7}; bins bits_16 = {15}; bins bits_32 = {31};
-      bins other = {[0:6], [8:14], [16:30]};
     }
     cp_words: coverpoint words {
       bins one = {1}; bins to_255 = {[2:255]}; bins to_4095 = {[256:4095]};
@@ -234,14 +232,32 @@ class udma_coverage;
   covergroup cg_spi_rx_check with function sample(logic [31:0] cmd);
     cp_lanes: coverpoint cmd[27] {bins single = {0}; bins quad = {1};}
     cp_order: coverpoint cmd[26] {bins msb_first = {0}; bins lsb_first = {1};}
-    cp_check: coverpoint cmd[25:24] {
+    cp_bits: coverpoint cmd[19:16] {bins bits_8 = {7}; bins bits_16 = {15};}
+  endgroup
+
+  // One sample for each RX_CHECK that a loop runs
+  covergroup cg_spi_check_result with function sample(logic [1:0] check, bit matched);
+    cp_check: coverpoint check {
       bins all_bits = {0}; bins only_ones = {1}; bins only_zeros = {2}; bins different = {3};
     }
+    cp_result: coverpoint matched {bins no_match = {0}; bins match = {1};}
+    x_check_result: cross cp_check, cp_result;
+  endgroup
+
+  // One sample for each loop, when it ends
+  covergroup cg_spi_loop with function sample(int unsigned commands, bit matched);
+    cp_commands: coverpoint commands {bins commands[] = {[1:6]};}
+    cp_end: coverpoint matched {bins count_reached = {0}; bins match = {1};}
+  endgroup
+
+  // One sample for each read of STATUS after the commands have finished
+  covergroup cg_spi_status with function sample(spi_status_e status);
+    cp_status: coverpoint status;
   endgroup
 
   covergroup cg_spi_setup_ucs with function sample(logic [31:0] cmd);
     cp_direction: coverpoint cmd[27] {bins rx = {0}; bins tx = {1};}
-    cp_beat: coverpoint cmd[26:25] {bins bytes_1 = {0, 3}; bins bytes_2 = {1}; bins bytes_4 = {2};}
+    cp_beat: coverpoint cmd[26:25] {bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};}
     x_direction_beat: cross cp_direction, cp_beat;
   endgroup
 
@@ -340,6 +356,9 @@ class udma_coverage;
     cg_spi_wait      = new();
     cg_spi_rpt       = new();
     cg_spi_rx_check  = new();
+    cg_spi_check_result = new();
+    cg_spi_loop      = new();
+    cg_spi_status    = new();
     cg_spi_setup_ucs = new();
     cg_i2c_cmd       = new();
     cg_i2c_start     = new();

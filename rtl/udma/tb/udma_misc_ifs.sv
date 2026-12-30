@@ -27,7 +27,7 @@ interface udma_flash_if;
   endtask
 endinterface
 
-// Event lines from the DUT.
+// Event lines from the DUT, and the event IDs that the SoC's event controller sends to it.
 interface udma_event_if (
   input logic clk,
   input logic rst_n
@@ -36,6 +36,19 @@ interface udma_event_if (
   bit           fault_drop = 1'b0;   // fault injection: hide every event
   bit           fault_extra = 1'b0;  // fault injection: one spurious event on line 127
   logic [127:0] events;
+
+  logic         id_valid = 1'b0;
+  logic [7:0]   id = '0;
+
+  task automatic send_id(input logic [7:0] value);
+    @(posedge clk);
+    #1ps;
+    id       = value;
+    id_valid = 1'b1;
+    @(posedge clk);
+    #1ps;
+    id_valid = 1'b0;
+  endtask
 
   assign events = (fault_drop ? '0 : dut_events) | {fault_extra, 127'b0};
 endinterface

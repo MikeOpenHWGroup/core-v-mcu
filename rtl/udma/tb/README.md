@@ -102,6 +102,7 @@ The tests are in `rtl/udma/tests`:
 | `uart_test` | TX and RX with every combination of data width, parity and stop bits, polled receive and parity errors, at 115200 baud |
 | `uart_baud_test` | One combination of baud rate, parity and stop bits; see below |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
+| `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, repeat loops, data checks, waits, and channels set up by commands; see below |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits, clock stretching, arbitration and soft reset; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
@@ -150,12 +151,38 @@ After it loses arbitration, the DUT needs a soft reset (`SETUP.RESET`) before th
 The test also gives a soft reset at a random point of a write,
 and checks that the transfers after it are correct.
 
+### QSPI commands
+
+Each QSPI port has a flash on the chip select with the port's own number,
+and an SPI device that answers on the other three.
+The flash works only in SPI modes 0 and 3, with 8-bit words and the MSB first.
+The SPI device supports everything that the QSPI can do,
+so `qspi_cmd_test` uses it for all settings that the flash does not have.
+
+The scoreboard turns each command list into a plan of what must happen on the pins:
+which chip select falls and rises, each word with its lanes, bit order and data, and dummy clocks.
+It carries out repeat loops itself, including those that `SPI_CMD_RX_CHECK` ends early.
+The SPI model (`udma_spi_if.sv`) compares the pins with the plan.
+It does so for the flash's chip select as well. It also checks:
+
+- that only one chip select is active
+- the period of the SPI clock, against `CLKDIV`
+- that `CS_WAIT` and `SPI_CMD_WAIT` give at least the delay that they ask for
+
+After something that is not in the plan, or if the pins are silent for 5 ms,
+the environment resets the QSPI before the next command list, so one failure gives one error.
+
+The scoreboard cannot know how long a real flash stays busy after a write.
+To test a loop that reads a status register until the flash is ready,
+the SPI device plays a flash that is busy for a chosen number of reads.
+
 ### Random transfers
 
 `random_test` picks the settings of each transfer with `randomize()`,
 from the constraints in `random_test.svh`:
 baud rates, dividers, character formats, lengths, buffer alignment, lanes, SPI mode,
-which flash operation, 10-bit I2C addresses, I2C clock stretching,
+which flash operation, QSPI word sizes, bit orders and repeat loops,
+10-bit I2C addresses, I2C clock stretching,
 and how often and for how long L2 grants requests.
 The constraints favor the edges of each range,
 such as one-byte transfers and dividers either side of an 8-bit boundary,
@@ -348,10 +375,9 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO, camera and filter have register checks only, with no data transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
-- `REG_CFG_EVT` is checked as a register, but event matching on `event_data_i` is not tested.
+- Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`.
 - These are not tested:
   - continuous mode
-  - QSPI repeat, check, wait and `SETUP_UCA`/`SETUP_UCS` commands, and LSB first
-  - QSPI chip selects other than those wired to each flash and to the SPI device (chip select 3)
+  - two QSPI chip selects at once
   - `I2C_WAIT_EV`, and `I2C_CMD_WAIT` anywhere but between a STOP and a START, which is UNDEFINED
 - Coverage has no minimum yet, and does not include signal toggles or the terms of an expression.

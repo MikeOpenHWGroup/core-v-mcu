@@ -26,6 +26,7 @@ package udma_tests_pkg;
   `include "uart_test.svh"
   `include "uart_baud_test.svh"
   `include "qspi_test.svh"
+  `include "qspi_cmd_test.svh"
   `include "i2c_test.svh"
   `include "i2c_bus_test.svh"
   `include "concurrent_test.svh"
@@ -36,6 +37,7 @@ package udma_tests_pkg;
     uart_test       uart;
     uart_baud_test  uart_baud;
     qspi_test       qspi;
+    qspi_cmd_test   qspi_cmd;
     i2c_test        i2c;
     i2c_bus_test    i2c_bus;
     concurrent_test concurrent;
@@ -56,6 +58,10 @@ package udma_tests_pkg;
       "qspi_test": begin
         qspi = new();
         return qspi;
+      end
+      "qspi_cmd_test": begin
+        qspi_cmd = new();
+        return qspi_cmd;
       end
       "i2c_test": begin
         i2c = new();
