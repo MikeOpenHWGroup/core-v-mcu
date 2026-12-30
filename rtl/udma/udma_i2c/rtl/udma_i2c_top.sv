@@ -86,6 +86,8 @@ module udma_i2c_top #(
 
     logic       s_do_rst;
 
+    logic [3:0] s_events;
+
     logic       s_i2c_busy_periph;
     logic       s_i2c_al_periph;
     logic       s_i2c_event_periph;
@@ -106,6 +108,18 @@ module udma_i2c_top #(
         .al_o         ( s_i2c_al_sys       ),
         .event_o      ( err_o              )
     );
+
+    // An event is a pulse of one sys_clk_i cycle, which periph_clk_i alone could miss.
+    for (genvar i = 0; i < 4; i++) begin : gen_event_ep
+        edge_propagator u_event_ep (
+            .clk_tx_i  ( sys_clk_i       ),
+            .rstn_tx_i ( rstn_i          ),
+            .edge_i    ( ext_events_i[i] ),
+            .clk_rx_i  ( periph_clk_i    ),
+            .rstn_rx_i ( rstn_i          ),
+            .edge_o    ( s_events[i]     )
+        );
+    end
 
     udma_i2c_reg_if #(
         .L2_AWIDTH_NOAL(L2_AWIDTH_NOAL),
@@ -198,7 +212,7 @@ module udma_i2c_top #(
 		.clk_i           ( periph_clk_i ),
 		.rstn_i          ( rstn_i ),
 
-		.ext_events_i    ( ext_events_i ),
+		.ext_events_i    ( s_events ),
 
 		.data_tx_i       ( s_data_tx_dc ),
 		.data_tx_valid_i ( s_data_tx_dc_valid),

@@ -1,0 +1,27 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The events for I2C_WAIT_EV enter the peripheral clock domain without a synchronizer, so
+# some are missed.
+--- a/rtl/udma/udma_i2c/rtl/udma_i2c_top.sv
++++ b/rtl/udma/udma_i2c/rtl/udma_i2c_top.sv
+@@ -212,7 +212,7 @@
+ 		.clk_i           ( periph_clk_i ),
+ 		.rstn_i          ( rstn_i ),
+ 
+-		.ext_events_i    ( s_events ),
++		.ext_events_i    ( ext_events_i ),
+ 
+ 		.data_tx_i       ( s_data_tx_dc ),
+ 		.data_tx_valid_i ( s_data_tx_dc_valid),

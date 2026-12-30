@@ -463,19 +463,30 @@ class udma_env;
   // The same as i2c_run, for a caller that needs to know whether it worked: ok is 0 if the
   // controller hung or did something unexpected on the bus. The error is already reported.
   task i2c_try(int i, byte_q_t cmds, int unsigned rx_bytes, int unsigned misalign, output bit ok);
-    // The controller has hung if the bus is silent for this long before the commands are finished.
-    // The longest correct silence is 2.6 ms: I2C_CMD_WAIT with its maximum count, at 100 kHz.
-    localparam realtime I2cHangTime = 5ms;
-    int unsigned slot, left;
-    realtime     last_item;
-    ok   = 1'b1;
+    i2c_start(i, cmds, rx_bytes, misalign);
+    i2c_finish(i, ok);
+  endtask
+
+  // The first half of i2c_try: does not wait.
+  task i2c_start(int i, byte_q_t cmds, int unsigned rx_bytes, int unsigned misalign);
+    int unsigned slot;
     slot = IdI2c + i + 1;
     if (sb.i2c_failed[i]) i2c_recover(i);
     if (rx_bytes != 0) begin
       start_channel(slot, RxSaddr, alloc(rx_bytes, misalign), rx_bytes, 0);
     end
     start_channel(slot, TxSaddr, store(cmds, misalign), cmds.size(), 0);
-    @(posedge apb_vif.clk);
+    @(posedge apb_vif.clk);  // the scoreboard has now seen it
+  endtask
+
+  // The second half. After a failure, it resets the controller.
+  task i2c_finish(int i, output bit ok);
+    // The controller has hung if the bus is silent for this long before the commands are finished.
+    // The longest correct silence is 2.6 ms: I2C_CMD_WAIT with its maximum count, at 100 kHz.
+    localparam realtime I2cHangTime = 5ms;
+    int unsigned left;
+    realtime     last_item;
+    ok        = 1'b1;
     last_item = $realtime;
     left      = sb.i2c_expected[i].size();
     while (sb.i2c_expected[i].size() != 0 && !sb.i2c_failed[i] &&
@@ -495,7 +506,7 @@ class udma_env;
       ok = 1'b0;
       return;
     end
-    if (rx_bytes != 0) wait_channel(sb.i2c_rx[i], 20000);
+    wait_channel(sb.i2c_rx[i], 20000);
     wait_cycles(200);
   endtask
 

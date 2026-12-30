@@ -13,7 +13,8 @@
 // Assisted-by: Anthropic Claude Opus 5.6
 //
 // I2C at 100 kHz and 400 kHz, with the clocks that software uses: 10-bit addresses, split command
-// lists, repeat count 0, waits, clock stretching, arbitration and soft reset, on both instances.
+// lists, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft
+// reset, on both instances.
 // Included by udma_tests_pkg.
 
 class i2c_bus_test extends udma_test_base;
@@ -30,6 +31,9 @@ class i2c_bus_test extends udma_test_base;
       run_port(0);
       run_port(1);
     join
+    for (int unsigned line = 0; line < 4; line++) wait_for_event(line);
+    repeat (3) shared_event();
+    reset_during_wait();
     env.wait_idle(20000);
   endtask
 
@@ -136,6 +140,103 @@ class i2c_bus_test extends udma_test_base;
     env.i2c_stretch(i, 30, 3 * bit_time);
     repeat (4) write_read(i, div, Target, 1'b0, 3);
     env.i2c_stretch(i, 0, 0);
+  endtask
+
+  // ------------------------------------------------------------------------------------------
+  // I2C_WAIT_EV
+  // ------------------------------------------------------------------------------------------
+  // REG_CFG_EVT gives each of the four event lines an event ID, and both controllers share it. So
+  // the two controllers run these tests together. The scoreboard checks that no START comes before
+  // its event.
+  //
+  // One transfer, a wait for an event on this line, and another transfer
+  task start_with_wait(int i, int unsigned line);
+    byte_q_t cmds, second;
+    cmds = udma_env::i2c_write_cmds(env.i2c_divider(Rates[1]), Target, 8'($urandom),
+                                    udma_env::random_bytes(1));
+    cmds.push_back(8'h10 + 8'(line));
+    second = udma_env::i2c_write_cmds(env.i2c_divider(Rates[1]), Target, 8'($urandom),
+                                      udma_env::random_bytes(1));
+    foreach (second[k]) cmds.push_back(second[k]);
+    env.i2c_start(i, cmds, 0, 0);
+  endtask
+
+  // Each of the two transfers is five items on the bus: START, address, pointer, data and STOP.
+  // Wait until both controllers have at most this many left.
+  task wait_items_left(int unsigned items);
+    realtime began;
+    began = $realtime;
+    while ((env.sb.i2c_expected[0].size() > items || env.sb.i2c_expected[1].size() > items) &&
+           $realtime - began < 1ms) begin
+      env.wait_cycles(1);
+    end
+  endtask
+
+  // Long enough for a controller that is not waiting to send a START
+  task pause();
+    #(5 * 1s / Rates[1]);
+  endtask
+
+  // Four different event IDs
+  function void pick_ids(output logic [7:0] ids [4]);
+    ids[0] = 8'($urandom);
+    for (int unsigned k = 1; k < 4; k++) ids[k] = ids[k-1] + 8'($urandom_range(60, 1));
+  endfunction
+
+  task finish_both();
+    bit unused_ok [2];
+    fork
+      env.i2c_finish(0, unused_ok[0]);
+      env.i2c_finish(1, unused_ok[1]);
+    join
+  endtask
+
+  // Only an event on the right line ends the wait, and only if it comes after the wait has begun.
+  task wait_for_event(int unsigned line);
+    logic [7:0] ids [4];
+    pick_ids(ids);
+    env.write_reg(0, CtrlCfgEvt, {ids[3], ids[2], ids[1], ids[0]});
+    for (int i = 0; i < 2; i++) start_with_wait(i, line);
+    wait_items_left(8);
+    env.event_vif.send_id(ids[line]);  // too early: in the first transfer
+    wait_items_left(5);
+    pause();
+    env.event_vif.send_id(ids[0] - 8'd1);  // matches none of them
+    for (int unsigned k = 0; k < 4; k++) if (k != line) env.event_vif.send_id(ids[k]);
+    pause();
+    env.event_vif.send_id(ids[line]);
+    finish_both();
+  endtask
+
+  // Two lines have the same ID, so one event ends the waits for both.
+  task shared_event();
+    logic [7:0]  ids [4];
+    int unsigned lines [2];
+    pick_ids(ids);
+    lines[0] = $urandom_range(3, 0);
+    lines[1] = (lines[0] + $urandom_range(3, 1)) % 4;
+    ids[lines[1]] = ids[lines[0]];
+    env.write_reg(0, CtrlCfgEvt, {ids[3], ids[2], ids[1], ids[0]});
+    for (int i = 0; i < 2; i++) start_with_wait(i, lines[i]);
+    wait_items_left(5);
+    pause();
+    env.event_vif.send_id(ids[lines[0]]);
+    finish_both();
+  endtask
+
+  // A soft reset ends the wait, and the second transfer does not happen. Neither does it when the
+  // event comes later.
+  task reset_during_wait();
+    logic [7:0] ids [4];
+    pick_ids(ids);
+    env.write_reg(0, CtrlCfgEvt, {ids[3], ids[2], ids[1], ids[0]});
+    for (int i = 0; i < 2; i++) start_with_wait(i, 0);
+    wait_items_left(5);
+    pause();
+    for (int i = 0; i < 2; i++) env.i2c_soft_reset(i);
+    env.event_vif.send_id(ids[0]);
+    pause();
+    for (int i = 0; i < 2; i++) write_read(i, env.i2c_divider(Rates[1]), Target, 1'b0, 3);
   endtask
 
   // ------------------------------------------------------------------------------------------

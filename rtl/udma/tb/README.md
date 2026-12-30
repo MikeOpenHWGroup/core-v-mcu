@@ -104,7 +104,7 @@ The tests are in `rtl/udma/tests`:
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
 | `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
-| `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits, clock stretching, arbitration and soft reset; see below |
+| `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -150,6 +150,10 @@ Its I2C model does what other devices on a real bus can do:
 After it loses arbitration, the DUT needs a soft reset (`SETUP.RESET`) before the next transfer.
 The test also gives a soft reset at a random point of a write,
 and checks that the transfers after it are correct.
+
+For `I2C_WAIT_EV`, the test sends event IDs to the DUT, as the SoC's event controller does.
+The scoreboard compares each ID with `REG_CFG_EVT`,
+and reports an error if the bus becomes active before the right event.
 
 ### QSPI commands
 
@@ -375,9 +379,10 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO, camera and filter have register checks only, with no data transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
-- Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`.
+- Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`
+  and `I2C_WAIT_EV`.
 - These are not tested:
   - continuous mode
   - two QSPI chip selects at once
-  - `I2C_WAIT_EV`, and `I2C_CMD_WAIT` anywhere but between a STOP and a START, which is UNDEFINED
+  - `I2C_CMD_WAIT` and `I2C_WAIT_EV` anywhere but between a STOP and a START, which is UNDEFINED
 - Coverage has no minimum yet, and does not include signal toggles or the terms of an expression.
