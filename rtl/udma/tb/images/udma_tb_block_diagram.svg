@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright 2026 Eclipse Foundation
+
+This repository and the accompanying materials are made available under
+the terms of the Solderpad-2.1 License which accompanies this
+distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+
+AI Disclosure: This file was largely AI-generated. The AI-generated
+portions are made available under CC0-1.0 and not subject to the
+repository's license. The human contributor has reviewed and verified
+that the content is correct.
+
+SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+Assisted-by: Anthropic Claude Opus 5.6
+
+Block diagram of the uDMA testbench, for theory_of_operation.md. Drawn by hand as text: each block
+is a "rect" followed by its labels, and the arrows come last.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1250" role="img"
+     font-family="Helvetica, Arial, sans-serif" font-size="16" text-anchor="middle">
+  <title>Block diagram of the uDMA testbench</title>
+  <defs>
+    <style>
+      rect    { stroke-width: 2.5 }
+      .top    { fill: #f7f7f7; stroke: #666666; stroke-width: 8 }
+      .tb     { fill: #fff2cc; stroke: #d6b656 }
+      .dut    { fill: #dae8fc; stroke: #6c8ebf }
+      .model  { fill: #d5e8d4; stroke: #82b366 }
+      .ctrl   { fill: #f8cecc; stroke: #b85450 }
+      .part   { fill: #ffffff; stroke: #666666 }
+      .group  { fill: none; stroke: #999999; stroke-width: 1.5; stroke-dasharray: 3 4 }
+      .limit  { fill: #eeeeee; stroke: #999999; stroke-dasharray: 7 5 }
+      .title  { font-size: 22px; font-weight: bold }
+      .name   { font-weight: bold }
+      .small  { font-size: 14px }
+      .note   { font-size: 14px; fill: #0000b0; paint-order: stroke; stroke: #f7f7f7;
+                stroke-width: 5px }
+      .data   { fill: none; stroke: #0000cc; stroke-width: 2.5; stroke-dasharray: 9 6 }
+      .wire   { fill: none; stroke: #000000; stroke-width: 2.5 }
+    </style>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 L3,5 z" fill="#0000cc"/></marker>
+    <marker id="black" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 L3,5 z"/></marker>
+  </defs>
+
+  <rect class="top" x="6" y="6" width="1588" height="1238"/>
+  <text class="title" x="36" y="50" text-anchor="start">udma_tb_top</text>
+
+  <!-- Tests -->
+  <rect class="tb" x="60" y="80" width="270" height="200"/>
+  <rect class="tb" x="74" y="94" width="270" height="200"/>
+  <rect class="tb" x="88" y="108" width="270" height="200"/>
+  <text class="title" x="223" y="142">Tests</text>
+  <text class="small" x="223" y="164">extend udma_test_base</text>
+  <rect class="part" x="108" y="182" width="230" height="106"/>
+  <text class="small" x="223" y="206">csr_test, core_test</text>
+  <text class="small" x="223" y="228">uart_test, qspi_test, i2c_test, ...</text>
+  <text class="small" x="223" y="250">concurrent_test</text>
+  <text class="small" x="223" y="272">random_test</text>
+
+  <!-- Environment -->
+  <rect class="tb" x="60" y="400" width="310" height="560"/>
+  <text class="title" x="215" y="436">udma_env</text>
+  <rect class="part" x="82" y="456" width="266" height="76"/>
+  <text class="name" x="215" y="487">Register access</text>
+  <text class="small" x="215" y="511">write_reg, read_reg, start_channel</text>
+  <rect class="part" x="82" y="552" width="266" height="76"/>
+  <text class="name" x="215" y="583">L2 buffers</text>
+  <text class="small" x="215" y="607">alloc, alloc_top, store</text>
+  <rect class="part" x="82" y="648" width="266" height="76"/>
+  <text class="name" x="215" y="679">Transfers and recovery</text>
+  <text class="small" x="215" y="703">uart_rx, qspi_run, i2c_run, ...</text>
+  <rect class="model" x="82" y="744" width="266" height="76"/>
+  <text class="name" x="215" y="775">udma_reg_model</text>
+  <text class="small" x="215" y="799">every CSR, for csr_test</text>
+  <rect class="ctrl" x="82" y="840" width="266" height="96"/>
+  <text class="name" x="215" y="872">Watchdog and report</text>
+  <text class="small" x="215" y="896">watch_limits: errors and time</text>
+  <text class="small" x="215" y="918">terminate: the only $finish</text>
+
+  <!-- Scoreboard -->
+  <rect class="tb" x="540" y="50" width="960" height="350"/>
+  <text class="title" x="1020" y="84">udma_scoreboard</text>
+  <rect class="part" x="565" y="106" width="210" height="76"/>
+  <text class="name" x="670" y="137">Channels</text>
+  <text class="small" x="670" y="161">14 x udma_channel</text>
+  <rect class="part" x="565" y="212" width="210" height="76"/>
+  <text class="name" x="670" y="243">Register shadow</text>
+  <text class="small" x="670" y="267">last value of each write</text>
+  <rect class="model" x="835" y="106" width="210" height="76"/>
+  <text class="name" x="940" y="137">Prediction</text>
+  <text class="small" x="940" y="161">pins, L2 data, events</text>
+  <rect class="model" x="835" y="212" width="210" height="76"/>
+  <text class="name" x="940" y="243">Flash reference</text>
+  <text class="small" x="940" y="267">2 x udma_flash_ref</text>
+  <path class="part" stroke-width="2.5" d="M1125,240 C1085,240 1085,190 1120,184 C1112,140 1165,122
+        1186,146 C1204,112 1262,122 1262,156 C1302,156 1306,206 1272,214 C1272,248 1226,258 1206,240
+        C1186,262 1140,262 1125,240 z"/>
+  <text class="name" x="1194" y="196">comparison</text>
+  <rect class="part" x="1330" y="106" width="150" height="76"/>
+  <text class="name" x="1405" y="137">Coverage</text>
+  <text class="small" x="1405" y="161">udma_coverage</text>
+  <rect class="part" x="565" y="324" width="915" height="52"/>
+  <text x="1022" y="356"><tspan class="name">Monitor</tspan>: run() looks at APB, L2, events, UART and I2C on each
+    system clock cycle</text>
+
+  <!-- DUT -->
+  <rect class="dut" x="680" y="510" width="450" height="470"/>
+  <text class="title" x="905" y="545">DUT <tspan font-weight="normal">(udma_subsystem)</tspan></text>
+  <rect class="part" x="705" y="566" width="165" height="334"/>
+  <text class="name" x="787" y="700">udma_core</text>
+  <text class="small" x="787" y="726">channels, arbiters,</text>
+  <text class="small" x="787" y="746">L2 access, CSRs</text>
+  <rect class="part" x="920" y="566" width="185" height="96"/>
+  <text class="name" x="1012" y="619">QSPI x 2</text>
+  <rect class="limit" x="920" y="680" width="185" height="80"/>
+  <text class="name" x="1012" y="706">SDIO, camera, filter</text>
+  <text class="small" x="1012" y="728">register tests only:</text>
+  <text class="small" x="1012" y="747">no data transfers</text>
+  <rect class="part" x="920" y="780" width="185" height="50"/>
+  <text class="name" x="1012" y="811">UART x 2</text>
+  <rect class="part" x="920" y="850" width="185" height="50"/>
+  <text class="name" x="1012" y="881">I2C x 2</text>
+  <rect class="tb" x="705" y="918" width="400" height="44"/>
+  <text x="905" y="946"><tspan class="name">Checks inside the DUT</tspan> (udma_checks.sv)</text>
+  <path class="wire" d="M870,614 H920 M870,720 H920 M870,805 H920 M870,875 H920"/>
+
+  <!-- Interfaces on the DUT's system side -->
+  <rect class="tb" x="530" y="510" width="150" height="130"/>
+  <text class="name" x="605" y="556">udma_tb_apb_if</text>
+  <text class="small" x="605" y="582">APB requester</text>
+  <rect class="tb" x="530" y="640" width="150" height="200"/>
+  <text class="name" x="605" y="676">udma_l2_if</text>
+  <text class="small" x="605" y="702">random grants,</text>
+  <text class="small" x="605" y="722">protocol checks</text>
+  <rect class="part" x="550" y="744" width="110" height="76"/>
+  <text class="name" x="605" y="776">L2 memory</text>
+  <text class="small" x="605" y="800">512 KB</text>
+  <rect class="tb" x="530" y="840" width="150" height="140"/>
+  <text class="name" x="605" y="896">udma_event_if</text>
+  <text class="small" x="605" y="922">event lines,</text>
+  <text class="small" x="605" y="942">event IDs</text>
+
+  <!-- Link partners -->
+  <rect class="group" x="1192" y="496" width="308" height="250"/>
+  <rect class="tb" x="1218" y="520" width="270" height="104"/>
+  <rect class="tb" x="1210" y="512" width="270" height="104"/>
+  <text class="name" x="1345" y="538">udma_spi_if x 2</text>
+  <text class="small" x="1345" y="559">pin checks, SPI device</text>
+  <rect class="part" x="1240" y="570" width="210" height="36"/>
+  <text class="small" x="1345" y="593">plan (udma_spi_plan)</text>
+  <rect class="model" x="1218" y="656" width="270" height="78"/>
+  <rect class="model" x="1210" y="648" width="270" height="78"/>
+  <text class="name" x="1345" y="680">serial_NOR_flash x 2</text>
+  <text class="small" x="1345" y="704">contents read by udma_flash_if</text>
+  <rect class="group" x="1192" y="762" width="308" height="194"/>
+  <rect class="tb" x="1218" y="782" width="270" height="70"/>
+  <rect class="tb" x="1210" y="774" width="270" height="70"/>
+  <text class="name" x="1345" y="804">udma_uart_if x 2</text>
+  <text class="small" x="1345" y="828">link partner</text>
+  <rect class="tb" x="1218" y="872" width="270" height="70"/>
+  <rect class="tb" x="1210" y="864" width="270" height="70"/>
+  <text class="name" x="1345" y="894">udma_i2c_if x 2</text>
+  <text class="small" x="1345" y="918">target, second controller</text>
+
+  <!-- Clocks, reset and faults -->
+  <rect class="ctrl" x="495" y="1040" width="220" height="68"/>
+  <text class="name" x="605" y="1069">Fault injection</text>
+  <text class="small" x="605" y="1092">set_fault, for make faults</text>
+  <rect class="ctrl" x="735" y="1040" width="180" height="68"/>
+  <text class="name" x="825" y="1069">Clocks</text>
+  <text class="small" x="825" y="1092">system, peripheral</text>
+  <rect class="ctrl" x="935" y="1040" width="180" height="68"/>
+  <text class="name" x="1025" y="1069">Reset</text>
+  <text class="small" x="1025" y="1092">apply_reset</text>
+
+  <!-- Arrows inside the scoreboard -->
+  <g class="wire" marker-end="url(#black)">
+    <path d="M670,324 V288"/>
+    <path d="M670,212 V182"/>
+    <path d="M775,144 H835"/>
+    <path d="M940,212 V182"/>
+    <path d="M1045,150 C1075,150 1070,190 1096,200"/>
+    <path d="M1194,324 V256"/>
+    <path d="M1405,324 V182"/>
+  </g>
+
+  <!-- Pins, clocks and reset -->
+  <g class="wire" marker-start="url(#black)" marker-end="url(#black)">
+    <path d="M1105,590 H1210"/>
+    <path d="M1105,642 H1165 V687 H1210"/>
+    <path d="M1105,809 H1210"/>
+    <path d="M1105,880 H1210"/>
+  </g>
+  <g class="wire" marker-end="url(#black)">
+    <path d="M605,1040 V980"/>
+    <path d="M825,1040 V980"/>
+    <path d="M1025,1040 V980"/>
+  </g>
+  <text class="small" x="1160" y="580">pins</text>
+
+  <!-- Data flow -->
+  <g class="data" marker-end="url(#blue)">
+    <path d="M200,308 V400"/>
+    <path d="M348,494 C430,494 440,575 530,575"/>
+    <path d="M348,590 C430,590 440,740 530,740"/>
+    <path d="M605,510 V376"/>
+    <path d="M1345,400 V512"/>
+    <path d="M1500,850 H1545 V350 H1480"/>
+    <path d="M348,686 H400 Q440,686 440,726 V1105 Q440,1145 480,1145 H1305 Q1345,1145 1345,1105 V956"/>
+  </g>
+  <path class="data" marker-start="url(#blue)" marker-end="url(#blue)"
+        d="M290,400 C290,330 430,250 540,250"/>
+  <g class="note">
+    <text x="212" y="358" text-anchor="start">calls tasks</text>
+    <text x="448" y="225">announces</text>
+    <text x="448" y="243">characters,</text>
+    <text x="448" y="335">waits for the</text>
+    <text x="448" y="353">predictions</text>
+    <text x="468" y="488">CSR access</text>
+    <text x="484" y="630">fills buffers</text>
+    <text x="617" y="450" text-anchor="start">register writes, L2 accesses, events,</text>
+    <text x="617" y="468" text-anchor="start">contents of L2 buffers</text>
+    <text x="1335" y="450" text-anchor="end">plan: what must happen</text>
+    <text x="1335" y="468" text-anchor="end">on the QSPI pins</text>
+    <text x="1535" y="450" text-anchor="end">characters and</text>
+    <text x="1535" y="468" text-anchor="end">I2C bus activity</text>
+    <text x="900" y="1137">characters to send, I2C clock stretching, recovery</text>
+  </g>
+
+  <!-- Legend -->
+  <g text-anchor="start" class="small">
+    <rect class="tb" x="60" y="1184" width="36" height="24"/>
+    <text x="106" y="1201">testbench</text>
+    <rect class="dut" x="200" y="1184" width="36" height="24"/>
+    <text x="246" y="1201">DUT</text>
+    <rect class="model" x="306" y="1184" width="36" height="24"/>
+    <text x="352" y="1201">prediction or device model</text>
+    <rect class="ctrl" x="560" y="1184" width="36" height="24"/>
+    <text x="606" y="1201">control of the simulation</text>
+    <rect class="limit" x="800" y="1184" width="36" height="24"/>
+    <text x="846" y="1201">partly tested</text>
+    <path class="data" marker-end="url(#blue)" d="M970,1196 H1040"/>
+    <text x="1052" y="1201">task calls and data</text>
+    <path class="wire" marker-end="url(#black)" d="M1210,1196 H1280"/>
+    <text x="1292" y="1201">signals, or steps in the scoreboard</text>
+  </g>
+</svg>

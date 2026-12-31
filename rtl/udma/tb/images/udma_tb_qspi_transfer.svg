@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright 2026 Eclipse Foundation
+
+This repository and the accompanying materials are made available under
+the terms of the Solderpad-2.1 License which accompanies this
+distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+
+AI Disclosure: This file was largely AI-generated. The AI-generated
+portions are made available under CC0-1.0 and not subject to the
+repository's license. The human contributor has reviewed and verified
+that the content is correct.
+
+SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+Assisted-by: Anthropic Claude Opus 5.6
+
+One QSPI transfer through the uDMA testbench, for theory_of_operation.md. Time runs down the page.
+The numbers are those of the steps in that document.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1130" role="img"
+     font-family="Helvetica, Arial, sans-serif" font-size="15" text-anchor="middle">
+  <title>One QSPI transfer through the uDMA testbench</title>
+  <defs>
+    <style>
+      rect    { stroke-width: 2.5 }
+      .page   { fill: #f7f7f7; stroke: #666666; stroke-width: 8 }
+      .tb     { fill: #fff2cc; stroke: #d6b656 }
+      .dut    { fill: #dae8fc; stroke: #6c8ebf }
+      .model  { fill: #d5e8d4; stroke: #82b366 }
+      .check  { fill: #ffffff; stroke: #666666 }
+      .life   { stroke: #999999; stroke-width: 2 }
+      .name   { font-size: 17px; font-weight: bold }
+      .small  { font-size: 14px }
+      .step   { font-weight: bold }
+      .msg    { paint-order: stroke; stroke: #f7f7f7; stroke-width: 6px }
+      .data   { fill: none; stroke: #0000cc; stroke-width: 2.5; stroke-dasharray: 9 6 }
+      .wire   { fill: none; stroke: #000000; stroke-width: 2.5 }
+    </style>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 L3,5 z" fill="#0000cc"/></marker>
+    <marker id="black" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 L3,5 z"/></marker>
+  </defs>
+  <rect class="page" x="6" y="6" width="1488" height="1118"/>
+
+  <!-- Lifelines -->
+  <g class="life">
+    <path d="M110,90 V1060"/><path d="M320,90 V1060"/><path d="M640,90 V1060"/>
+    <path d="M920,90 V1060"/><path d="M1130,90 V1060"/><path d="M1370,90 V1060"/>
+  </g>
+  <rect class="tb" x="40" y="34" width="140" height="56"/>
+  <text class="name" x="110" y="68">Test</text>
+  <rect class="tb" x="240" y="34" width="160" height="56"/>
+  <text class="name" x="320" y="68">udma_env</text>
+  <rect class="tb" x="540" y="34" width="200" height="56"/>
+  <text class="name" x="640" y="68">udma_scoreboard</text>
+  <rect class="tb" x="840" y="34" width="160" height="56"/>
+  <text class="name" x="920" y="59">L2 memory</text>
+  <text class="small" x="920" y="79">udma_l2_if</text>
+  <rect class="dut" x="1050" y="34" width="160" height="56"/>
+  <text class="name" x="1130" y="68">DUT</text>
+  <rect class="tb" x="1270" y="34" width="200" height="56"/>
+  <text class="name" x="1370" y="59">QSPI pins</text>
+  <text class="small" x="1370" y="79">udma_spi_if, flash</text>
+
+  <!-- Messages -->
+  <g class="data" marker-end="url(#blue)">
+    <path d="M110,140 H320"/>
+    <path d="M320,305 H920"/>
+    <path d="M920,400 H775"/>
+    <path d="M775,505 H1370"/>
+    <path d="M920,565 H775"/>
+    <path d="M920,735 H775"/>
+    <path d="M1130,800 H775"/>
+    <path d="M640,905 H320"/>
+    <path d="M320,950 H110"/>
+  </g>
+  <g class="wire" marker-end="url(#black)">
+    <path d="M320,200 H1130"/>
+    <path d="M320,350 H1130"/>
+    <path d="M920,565 H1130"/>
+    <path d="M1130,735 H920"/>
+  </g>
+  <path class="wire" marker-start="url(#black)" marker-end="url(#black)" d="M1130,630 H1370"/>
+
+  <g class="msg">
+    <text x="215" y="129"><tspan class="step">1</tspan> qspi_frame()</text>
+    <text x="725" y="189"><tspan class="step">2</tspan> APB: start the RX channel, with a new
+      buffer</text>
+    <text x="620" y="294"><tspan class="step">3</tspan> store the command list</text>
+    <text x="725" y="339"><tspan class="step">4</tspan> APB: start the command channel</text>
+    <text x="848" y="389">read the list</text>
+    <text x="1070" y="494"><tspan class="step">6</tspan> plan for the pins</text>
+    <text x="1025" y="554"><tspan class="step">7</tspan> command list</text>
+    <text x="1250" y="619"><tspan class="step">8</tspan> commands, data</text>
+    <text x="1025" y="724"><tspan class="step">9</tspan> received data</text>
+    <text x="960" y="789"><tspan class="step">10</tspan> events</text>
+    <text x="480" y="894"><tspan class="step">11</tspan> nothing left to wait for</text>
+    <text x="215" y="939">return</text>
+  </g>
+
+  <!-- What the scoreboard and the SPI interface do -->
+  <rect class="model" x="505" y="215" width="270" height="52"/>
+  <text x="640" y="237">The RX channel is busy, and</text>
+  <text x="640" y="256">an RX event is due</text>
+  <rect class="model" x="505" y="368" width="270" height="152"/>
+  <text x="640" y="391"><tspan class="step">5</tspan> Decode the commands. Predict:</text>
+  <text x="640" y="415">the activity on the pins,</text>
+  <text x="640" y="435">the data that the flash returns</text>
+  <text x="640" y="455">(udma_flash_ref), which must</text>
+  <text x="640" y="475">then reach the RX buffer,</text>
+  <text x="640" y="495">and two more events</text>
+  <rect class="check" x="505" y="541" width="270" height="48"/>
+  <text x="640" y="570">Check each address</text>
+  <rect class="check" x="1240" y="650" width="235" height="76"/>
+  <text x="1357" y="674">udma_spi_if checks the pins</text>
+  <text x="1357" y="694">against the plan.</text>
+  <text x="1357" y="714">The flash model answers.</text>
+  <rect class="check" x="505" y="711" width="270" height="48"/>
+  <text x="640" y="740">Check each address and byte</text>
+  <rect class="check" x="505" y="776" width="270" height="48"/>
+  <text x="640" y="805">Check that each event was due</text>
+  <rect class="check" x="190" y="830" width="260" height="34"/>
+  <text x="320" y="852">qspi_finish() waits</text>
+  <rect class="check" x="505" y="985" width="270" height="64"/>
+  <text x="640" y="1011"><tspan class="step">12</tspan> At the end of the test:</text>
+  <text x="640" y="1033">nothing may be left over</text>
+
+  <!-- Legend -->
+  <g text-anchor="start" class="small">
+    <rect class="model" x="60" y="1080" width="32" height="22"/>
+    <text x="102" y="1096">prediction</text>
+    <rect class="check" x="210" y="1080" width="32" height="22"/>
+    <text x="252" y="1096">check or wait</text>
+    <path class="wire" marker-end="url(#black)" d="M390,1091 H460"/>
+    <text x="472" y="1096">signals of the DUT</text>
+    <path class="data" marker-end="url(#blue)" d="M650,1091 H720"/>
+    <text x="732" y="1096">inside the testbench</text>
+    <text x="930" y="1096">Steps 7 to 10 overlap.</text>
+  </g>
+</svg>

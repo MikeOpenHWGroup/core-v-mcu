@@ -146,7 +146,7 @@ help:
 	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
 	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
 	@echo "make ci_coverage                  report how much of the RTL and its features ci uses"
-	@echo "make clean                        remove the build directory"
+	@echo "make clean                        remove the build directory and the coverage holes report"
 	@echo "Add -j<n> to ci, regression, faults, mutants or ci_coverage to run <n> jobs at once."
 	@echo "Tests: $(TESTS) random_test uart_baud_test"
 

@@ -18,6 +18,10 @@ Assisted-by: Anthropic Claude Opus 5.5
 
 A self-checking SystemVerilog testbench for `udma_subsystem`, run with Verilator.
 
+This file describes how to run it, what the tests cover, and how to read the results.
+**[Theory of operation](theory_of_operation.md)** explains how it works inside and how to extend it,
+with a block diagram.
+
 ## Requirements
 
 - Verilator 5.054 or later.
@@ -153,33 +157,13 @@ The test also gives a soft reset at a random point of a write,
 and checks that the transfers after it are correct.
 
 For `I2C_WAIT_EV`, the test sends event IDs to the DUT, as the SoC's event controller does.
-The scoreboard compares each ID with `REG_CFG_EVT`,
-and reports an error if the bus becomes active before the right event.
 
 ### QSPI commands
 
-Each QSPI port has a flash on the chip select with the port's own number,
-and an SPI device that answers on the other three.
-The flash works only in SPI modes 0 and 3, with 8-bit words and the MSB first.
-The SPI device supports everything that the QSPI can do,
-so `qspi_cmd_test` uses it for all settings that the flash does not have.
-
-The scoreboard turns each command list into a plan of what must happen on the pins:
-which chip select falls and rises, each word with its lanes, bit order and data, and dummy clocks.
-It carries out repeat loops itself, including those that `SPI_CMD_RX_CHECK` ends early.
-The SPI model (`udma_spi_if.sv`) compares the pins with the plan.
-It does so for the flash's chip select as well. It also checks:
-
-- that only one chip select is active
-- the period of the SPI clock, against `CLKDIV`
-- that `CS_WAIT` and `SPI_CMD_WAIT` give at least the delay that they ask for
-
-After something that is not in the plan, or if the pins are silent for 5 ms,
-the environment resets the QSPI before the next command list, so one failure gives one error.
-
-The scoreboard cannot know how long a real flash stays busy after a write.
-To test a loop that reads a status register until the flash is ready,
-the SPI device plays a flash that is busy for a chosen number of reads.
+Each QSPI port has a flash and an SPI device:
+see [The plan and the SPI interface](theory_of_operation.md#the-plan-and-the-spi-interface).
+`qspi_cmd_test` uses the SPI device for all settings that the flash does not support,
+and to play a flash that is busy after a write.
 
 ### Continuous mode
 
@@ -190,20 +174,11 @@ without any register write.
 Software must write the registers of the next buffer after one channel event and before the next,
 so the test reports an error if it was too slow itself.
 
-The scoreboard takes the next buffer from the registers at each channel event.
-It then checks the L2 accesses, the pins and the events as for any other transfer.
-
 ### Odd sizes and unaligned command lists
 
 `core_test` runs the QSPI RX and TX channels with 2 and 4 bytes in each L2 access,
 for every size from one byte to three accesses, at every alignment.
 When the size is not a multiple of the access, the last access is shorter.
-The scoreboard reports a write to any byte outside the buffer.
-
-The uDMA core splits an unaligned access over two words.
-If the last access is short and fits in the first word,
-the core still makes a second write, with no byte enabled.
-The scoreboard accepts that write only there, and reports any other write with no byte enabled.
 
 The test also places QSPI command lists at each offset from a word boundary.
 
@@ -223,83 +198,13 @@ Each transfer prints its settings to the log,
 and the run starts no new transfer after 30 ms of simulated time.
 For a new feature, add its settings and constraints there, along with its directed tests.
 
-## How checking works
+## Debugging
 
-Tests only start activity. The scoreboard predicts the result and does the checking:
-
-- It decodes register writes, and reads each transfer's buffer from L2 when its channel starts.
-- It compares pin activity with that prediction,
-  and compares what the DUT writes to L2 with what the peripheral models sent.
-- Every L2 access must belong to an active channel and have the next expected address.
-- Every event must be predicted, and every predicted event must happen.
-- A UART that receives a character while its RX FIFO is full drops it and flags an overflow.
-  This is legal, so the scoreboard expects the loss and the error event,
-  and the environment sends another character so that the transfer completes.
-  It learns of the overflow from the receiver's flag inside the DUT,
-  because no output shows it while the error interrupt is off.
-- The I2C model checks that SDA is stable for at least 50 ns before SCL rises.
-  This is the shortest setup time that any I2C mode up to Fast-mode Plus allows.
-  It also checks the shortest time that SCL is high, against the limit for the bus speed.
-- After the I2C bus does something that was not predicted, the rest of that command list is ignored.
-  The environment resets the controller and the model before the next one,
-  so one failure gives one error.
-- At the end of a test, nothing may be left over, and the flash contents must match.
-
-Tests directly check only register values, such as the UART's `DATA` register.
-
-### How a simulation ends
-
-`udma_env::terminate` is the only place that calls `$finish`.
-It prints the reason, then the report with `TEST_PASS` or `TEST_FAIL`. It is called when:
-
-- the test has finished, and so have the checks at the end of the test
-- `max_errors` errors have been reported. The default is 5
-- the simulated time reaches `max_time`. The default is 2 s, and this counts as an error
-
-A test can change either limit at the start of its `run` task, for example:
-
-```systemverilog
-env.max_errors = 20;
-```
-
-After an early end, the checks at the end of the test do not run,
-because they would mostly report what the test had no time to finish.
 To see every error of a failing run, use `make test TEST=<name> SEED=<n> MAX_ERRORS=0`.
+Otherwise the simulation ends after a few errors:
+see [How a simulation ends](theory_of_operation.md#how-a-simulation-ends).
 
-Report every error with `tb_error`, in the bus models too, so that it counts towards the limit.
-
-### L2 buffers
-
-`udma_env::alloc` gives each transfer its own buffer, in order from address `0x1000`.
-No two buffers overlap or share a word.
-Nothing is freed: when a buffer would not fit, allocation starts again at `0x1000`,
-and nothing checks that the reused memory is no longer in use.
-Each restart is logged, and the end of each test logs the number of restarts
-and the highest address reached.
-
-The top 4 KB of L2 is kept for `alloc_top`, which places a buffer so that it ends
-on the last byte of L2.
-`uart_test` uses it for one TX and one RX transfer, and coverage records it.
-No test runs a transfer past the top of L2, because the manual says that this is UNDEFINED.
-
-### Checks inside the DUT
-
-`udma_checks.sv` uses `bind` to attach checks to signals inside the DUT, so the RTL is not edited.
-A failed check is an ordinary error: it fails the test, and the message names the instance.
-
-| Where | What is checked |
-| --- | --- |
-| Arbiters | One grant at a time, only to a requester, and nobody is granted twice while another requester waits |
-| TX and RX channels | A waiting channel is served within a fixed number of cycles, not counting those in which the L2 withholds its grant |
-| TX channels | Read data goes back to the channel that asked, in order, and only when that channel can take it |
-| RX channels | One channel is accepted at a time, and only while it offers data |
-| TX FIFOs (`io_tx_fifo`) | Never overflow, never request more than they have room for, and hold each request until its grant |
-| Clock-crossing FIFOs (`udma_dc_fifo`) | Data comes out complete, in order, and is held until accepted |
-| I2C receive | Data is held until accepted |
-| UART receive | Data is lost only if the overflow error is raised |
-| QSPI receive | Data is never lost, because the SPI clock stops while the FIFO is full |
-
-To debug a failure, run the simulator directly with the plusargs listed in `udma_tb_top.sv`,
+For more detail, run the simulator directly with the plusargs listed in `udma_tb_top.sv`,
 and add `+TRACE`. This prints register writes and L2 accesses.
 To reproduce a run from `make`, pass the same seed plusargs that it does:
 
@@ -435,6 +340,8 @@ When an issue no longer occurs, the log says so and the entry should be removed.
 - `CLR` is not tested on the I2C channels, because its bit differs between the manual and the RTL
   (`I2C_CLR_BIT` in the known issues), nor on the QSPI TX and command channels.
 - Odd sizes are not tested in continuous mode.
+- No test runs a transfer past the top of L2, because the manual says that this is UNDEFINED.
+  `uart_test` runs one TX and one RX transfer that end on its last byte.
 - These are not tested:
   - two QSPI chip selects at once
   - `I2C_CMD_WAIT` and `I2C_WAIT_EV` anywhere but between a STOP and a START, which is UNDEFINED
