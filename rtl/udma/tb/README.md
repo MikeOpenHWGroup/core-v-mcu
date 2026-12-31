@@ -36,13 +36,13 @@ Run these in `rtl/udma/tb`:
 | --- | --- |
 | `make ci` | Builds, then runs every test with three fixed seeds, and `random_test` with eight. Fails if any run fails, or if a mutant patch is out of date. |
 | `make test TEST=<name> SEED=<n>` | Builds, then runs one test and prints its log. |
-| `make regression` | Runs the `make ci` tests, and `uart_baud_test` with all 28 combinations of baud rate, parity and stop bits. Reports coverage as well. Fails if any run fails. |
+| `make regression` | Runs the `make ci` tests, and `uart_baud_test` with all 28 combinations of baud rate, parity and stop bits. Reports the coverage of them all. Fails if any run fails. |
 | `make faults` | Builds, then injects faults and checks that each one is caught. |
 | `make mutants` | Puts known bugs into copies of the RTL, one at a time, and checks that a test fails. |
 | `make refresh-mutants` | Updates the mutant patches whose RTL lines have moved. |
-| `make coverage` | Runs the `make ci` tests in a separate build, and reports how much of the RTL and its features they use. |
+| `make ci_coverage` | Runs the `make ci` tests in a separate build, and reports how much of the RTL and its features they use. |
 | `make build` | Only compiles the testbench. |
-| `make clean` | Removes `build/`, which holds all output. |
+| `make clean` | Removes `build/` and `coverage_holes_report.txt`, which hold all output. |
 | `make help` | Lists the targets and tests. |
 
 These variables can be set on the command line:
@@ -55,14 +55,14 @@ These variables can be set on the command line:
 | `FAULT` | `none` | A fault for `make test` to inject (see `set_fault` in `udma_tb_top.sv`) |
 | `MAX_ERRORS` | set by the test | `make test` ends the simulation after this many errors, or never if `0` |
 | `WAVES` | `0` | `1` builds with `--trace-fst` and makes `make test` write an FST file |
-| `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make coverage` use |
+| `CI_SEEDS` | `1 2 3` | The seeds that `make ci`, `make mutants` and `make ci_coverage` use |
 | `RANDOM_SEEDS` | `1 2 3 4 5 6 7 8` | The seeds of `random_test` in those targets |
 | `JOBS` | half the CPUs (`nproc` / 2), at least 1 | Threads that Verilator uses to compile the testbench |
 | `VERILATOR` | `verilator` | The Verilator executable |
 
 ### Output
 
-Everything goes in `build/`:
+Everything goes in `build/`, except `coverage_holes_report.txt` (see [Coverage](#coverage)):
 
 - `obj/udma_sim` is the simulator. With `WAVES=1` it is built in `obj_waves/` instead,
   so switching between the two does not force a rebuild.
@@ -74,7 +74,7 @@ Everything goes in `build/`:
   Errors that differ only in numbers, such as addresses, data and counts, count as one.
   The first error of each run is marked with `*` and listed first,
   so a new problem stands out among known bugs.
-- `make coverage` and `make regression` write everything to `coverage/`,
+- `make ci_coverage` and `make regression` write everything to `coverage/`,
   including their own simulator.
 - `WAVES=1` writes `<test>.<seed>.fst`.
   Only FST is supported; it can be viewed with GTKWave or Surfer.
@@ -85,7 +85,7 @@ If the test already fails without the fault, the result is `INVALID`.
 
 ### Running in parallel
 
-Each run of `make ci`, `make regression`, `make faults` and `make coverage`, and each mutant,
+Each run of `make ci`, `make regression`, `make faults` and `make ci_coverage`, and each mutant,
 is a separate Make target,
 so `make -j<n> ci` runs up to `<n>` simulations at once.
 Make runs one at a time unless you add `-j`.
@@ -99,7 +99,7 @@ The tests are in `rtl/udma/tests`:
 | Test | What it covers |
 | --- | --- |
 | `csr_test` | Every register of all ten blocks, clock gating, peripheral reset and unmapped slots |
-| `uart_test` | TX and RX with every combination of data width, parity and stop bits, polled receive and parity errors, at 115200 baud |
+| `uart_test` | TX and RX with every combination of data width, parity and stop bits, polled receive, characters lost from the DATA register and from a transfer to L2, and parity errors, at 115200 baud |
 | `uart_baud_test` | One combination of baud rate, parity and stop bits; see below |
 | `qspi_test` | Flash ID, status, program, read and erase, on one and four lanes; full duplex; receive while L2 accepts no writes |
 | `qspi_cmd_test` | Every QSPI command: all SPI modes, dividers, word sizes, bit orders and chip selects, `SPI_CMD_TX_DATA` that ends partway through an L2 access, repeat loops, data checks, waits, channels set up by commands, and register writes at the same time; see below |
@@ -356,14 +356,37 @@ When the RTL or the testbench changes:
 
 ## Coverage
 
-`make coverage` runs the same tests and seeds as `make ci`, and merges the results.
-It only reports: there is no minimum, and it does not fail when coverage is low or a test fails.
+`make regression` is the run that should cover everything.
+`make ci_coverage` is quicker: it runs only the tests and seeds of `make ci`,
+so it always misses some baud rates and character gaps.
+Both print the same report.
+It is only a report: there is no minimum, and low coverage never makes a target fail.
 It needs `python3`, which Verilator needs as well.
 
 **Code coverage** shows which lines ran, and which way each branch went, for each RTL file.
 Only the RTL counts: the testbench, the tests and the flash model are left out.
 SDIO, camera and filter are listed apart from the rest, because they have register tests only.
-`build/coverage/unreached.txt` lists every line and branch that no run reached.
+
+Two files help to close the holes in code coverage:
+
+- `coverage_holes_report.txt` lists every line and branch that no run reached,
+  first those without a reason.
+  Each `make ci_coverage` or `make regression` writes it again, so it is not committed.
+- `coverage_exclusion_rationale.txt` is maintained by hand, and is committed.
+  It lists the code that is deliberately excluded, with the reason for each exclusion:
+  the User Manual says that its behaviour is UNDEFINED, or no test could reach it.
+  It is not a waiver, but it can be used to create one.
+
+The summary counts the uncovered lines with and without a reason separately.
+Excluded code still counts as not covered in the percentages.
+`coverage_exclusion_rationale.txt` quotes the code instead of giving line numbers.
+If the code changes, or is covered after all, the summary lists the entry as out of date.
+The UART, QSPI, I2C and uDMA core should have no uncovered line without a reason,
+except for the lines that only the filter uses.
+For a new uncovered line, write a test.
+Add an entry to `coverage_exclusion_rationale.txt` only if the line is deliberately excluded:
+its behaviour is UNDEFINED, or no test could reach it.
+If the environment cannot cover it yet, leave it without a reason.
 
 **Functional coverage** shows which of the User Manual's features were used,
 such as transfer lengths, buffer alignments, character formats and commands.
@@ -372,7 +395,7 @@ which the scoreboard samples when it predicts the effect of a register write or 
 A feature that is not used is listed, even if the scoreboard cannot predict it yet.
 `build/coverage/functional.txt` lists every bin with its number of hits.
 A separate table shows which of the 28 UART combinations were run:
-`make regression` runs them all, and `make coverage` shows those that `make ci` runs.
+`make regression` runs them all, and `make ci_coverage` shows those that `make ci` runs.
 
 Things to know when reading the report:
 

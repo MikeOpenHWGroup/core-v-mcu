@@ -25,7 +25,7 @@
 `include "pulp_peripheral_defines.svh"
 
 module udma_tb_top #(
-  parameter bit Coverage = 1'b0  // the build records code coverage (make coverage)
+  parameter bit Coverage = 1'b0  // the build records code coverage (ci_coverage, regression)
 );
   import udma_tb_pkg::*;
   import udma_tests_pkg::*;

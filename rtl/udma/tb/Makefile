@@ -102,9 +102,11 @@ SRCS := $(wildcard $(TB_DIR)/*.sv $(TB_DIR)/*.svh $(TB_DIR)/*.f $(TB_DIR)/*.vlt)
                      $(REPO_ROOT)/rtl/vendor/pulp_platform_tech_cells_generic \
                      -name '*.sv' -o -name '*.svh' -o -name '*.v')
 
-# Every run needs a fresh result, so the per-run rules depend on this empty target.
-.PHONY: help build test ci regression faults mutants refresh-mutants coverage clean check-solver \
-        FORCE
+.PHONY: help build test ci regression faults mutants refresh-mutants ci_coverage clean \
+        check-solver FORCE
+
+# An empty target that is never up to date. The rules that depend on it always run, so that old
+# results are never reused.
 FORCE:
 
 check-solver:
@@ -138,13 +140,14 @@ help:
 	@echo "make ci                           run every test with seeds $(CI_SEEDS), and"
 	@echo "                                  random_test with seeds $(RANDOM_SEEDS)"
 	@echo "make regression                   run the ci tests, and the UART with every combination"
-	@echo "                                  of baud rate, parity and stop bits, with coverage"
+	@echo "                                  of baud rate, parity and stop bits, and report the"
+	@echo "                                  coverage of them all"
 	@echo "make faults                       check that injected faults are caught"
 	@echo "make mutants                      check that known bugs, put into the RTL, are caught"
 	@echo "make refresh-mutants              update mutant patches whose RTL lines have moved"
-	@echo "make coverage                     report how much of the RTL and its features ci uses"
+	@echo "make ci_coverage                  report how much of the RTL and its features ci uses"
 	@echo "make clean                        remove the build directory"
-	@echo "Add -j<n> to ci, regression, faults, mutants or coverage to run <n> jobs at once."
+	@echo "Add -j<n> to ci, regression, faults, mutants or ci_coverage to run <n> jobs at once."
 	@echo "Tests: $(TESTS) random_test uart_baud_test"
 
 build: $(SIM)
@@ -291,7 +294,9 @@ $(REG_RESULTS): $(COV)/%.result: $(COV_SIM) FORCE | check-solver
 	if [ $$status -eq 0 ]; then echo "PASS  $*"; else echo "FAIL  $*  see $(COV)/$*.log"; fi > $@
 
 # A failed run still counts, but is listed. ci decides whether the tests pass.
-coverage: $(COV_RESULTS)
+ci_coverage: $(COV_RESULTS)
+	@echo "These are the ci runs only. make regression is the one that should cover everything."
+	@echo
 	@python3 $(TB_DIR)/coverage_report.py $(REPO_ROOT) $(COV) $(COV_RESULTS:.result=.dat)
 	@grep -h '^FAIL' $(COV_RESULTS) || true
 
@@ -306,4 +311,4 @@ regression: $(REG_RESULTS)
 	[ $$failed -eq 0 ]
 
 clean:
-	rm -rf $(TB_DIR)/build
+	rm -rf $(TB_DIR)/build $(TB_DIR)/coverage_holes_report.txt

@@ -1,0 +1,238 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+###############################################################################
+#
+# Some lines of the uDMA RTL are not covered, even by "make regression". Either
+# the verification environment cannot cover them yet, or they are deliberately
+# excluded. This file identifies only the code that is deliberately excluded:
+#   - code whose behaviour the User Manual says is UNDEFINED, or
+#   - code that no test could reach in this configuration of the uDMA.
+# Excluded code still counts as not covered in the coverage figures.
+#
+# Note that for OpenHW Foundation projects working towards TRL-5, all such
+# exclusions require a waiver. This file does not constitute such a waiver, but
+# it may be used to create one.
+#
+# 'coverage_report.py' reads this file, and writes coverage_holes_report.txt,
+# which lists the uncovered lines without a reason first, and then the others with their reasons.
+#
+# "file:" names an RTL file, from the root of the repository. Each entry for it is a "reason:",
+# which can continue on indented lines, and then one of these:
+#   - Consecutive lines of the file, which together must occur only once in it. ">" marks the lines
+#     that the reason is about, and "|" marks lines that only show where they are. The spacing
+#     within the code does not matter.
+#   - "whole file", if the reason holds for everything in the file that is not covered.
+#
+# An entry whose code has changed or is covered now is reported as out of date.
+#
+# The lines that only the uDMA filter uses have no reason here, because they need tests of their
+# own: the external channels in udma_rx_channels.sv, and io_tx_fifo_mark.sv. SDIO, camera and the
+# filter itself have none either, because they have register tests only.
+
+file: rtl/udma/udma_core/rtl/common/udma_ctrl.sv
+
+reason: Reads of offsets that hold no register. The User Manual reserves them: reading one is
+  UNDEFINED.
+| `REG_CFG_EVT:
+|     cfg_data_o = {r_cmp_evt[3],r_cmp_evt[2],r_cmp_evt[1],r_cmp_evt[0]};
+> default:
+>     cfg_data_o = 'h0;
+
+file: rtl/udma/udma_core/rtl/core/udma_ch_addrgen.sv
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+> default:
+>   int_ch_curr_bytes_o = 'h0;
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+> default:
+>   s_datasize_toadd = '0;
+
+file: rtl/udma/udma_core/rtl/core/udma_rx_channels.sv
+
+reason: L2 destinations other than 0. udma_subsystem.sv ties the destination of every channel to 0.
+> 2'b01:
+>     l2_addr_o[31:20]  = 12'h1A1;
+> 2'b10:
+>     l2_addr_o[31:24]  = 8'h10;
+> default:
+>     l2_addr_o[31:24]  = 8'h1C;
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+> default :
+>   s_default_bytes = 'h0;
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+> default:                                  s_l2_be = 4'b0000;
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+> default:                                    l2_wdata_o = 32'hDEADBEEF;  // Shouldn't be possible
+
+file: rtl/udma/udma_core/rtl/core/udma_stream_unit.sv
+
+reason: Streams between peripherals. udma_subsystem.sv ties the stream setting of every RX channel
+  to 0, so nothing is ever sent to a stream.
+whole file
+
+file: rtl/udma/udma_core/rtl/core/udma_tx_channels.sv
+
+reason: L2 destinations other than 0. udma_subsystem.sv ties the destination of every channel to 0.
+> 2'b01:
+> begin
+>     l2_addr_o[31:20]  = 12'h1A1;
+| end
+> 2'b10:
+> begin
+>     l2_addr_o[31:24]  = 8'h10;
+| end
+> default:
+> begin
+>     l2_addr_o[31:24]  = 8'h1C;
+
+reason: DATASIZE = 3, which the User Manual reserves: using it is UNDEFINED.
+|             s_data = l2_rdata_i;
+|       end
+> default:                               s_data = 32'hDEADBEEF;  // default to 32-bit access
+
+file: rtl/udma/udma_uart/rtl/udma_uart_reg_if.sv
+
+reason: Reads of offsets that hold no register. The User Manual reserves them: reading one is
+  UNDEFINED.
+> default:
+>     cfg_data_o = 'h0;
+
+file: rtl/udma/udma_uart/rtl/udma_uart_rx.sv
+
+reason: Unreachable: the state variable only ever holds one of the states listed before it.
+> default:
+>     NS = IDLE;
+
+file: rtl/udma/udma_uart/rtl/udma_uart_tx.sv
+
+reason: Unreachable: the state variable only ever holds one of the states listed before it.
+> default:
+>     NS = IDLE;
+
+file: rtl/udma/udma_qspi/rtl/udma_spim_ctrl.sv
+
+reason: WORD_PER_TRANSF = 3, which the User Manual reserves: using it is UNDEFINED.
+| 2'b10:
+|     s_wordstransf = 2'h3;
+> default:
+>     s_wordstransf = 2'h0;
+
+reason: The branch not taken is a counter that is started again in the cycle in which it finishes.
+  It is started only in the state IDLE, and the controller leaves its wait state only after the
+  counter has finished.
+> if (~s_cnt_start)
+
+reason: The branch not taken is WAIT_TYPE = 2 or 3, which the User Manual reserves: using it is
+  UNDEFINED.
+> else if(s_cd_wait_typ == `SPI_WAIT_CYC)
+
+reason: Unreachable: the case lists all four values of r_chk_type.
+>     default:
+>         s_chk_result = 1'b0;
+| endcase // r_chk_type
+
+reason: Unreachable: the state variable only ever holds one of the states listed before it.
+> default:
+>     state_next = IDLE;
+
+file: rtl/udma/udma_qspi/rtl/udma_spim_reg_if.sv
+
+reason: Reads of offsets that hold no register. The User Manual reserves them: reading one is
+  UNDEFINED.
+> default:
+>     cfg_data_o = 'h0;
+
+file: rtl/udma/udma_qspi/rtl/udma_spim_txrx.sv
+
+reason: Unreachable: r_spi_mode is only ever set to one of the three modes listed before it.
+> default:
+> begin
+>     spi_oe0_o = 1'b0;
+>     spi_oe1_o = 1'b0;
+>     spi_oe2_o = 1'b0;
+>     spi_oe3_o = 1'b0;
+
+reason: Unreachable: udma_spim_ctrl.sv turns WORD_PER_TRANSF into 0, 1 or 3, and never 2.
+> 2'b10:
+>     s_bit_offset_add=5'h8;
+
+reason: A command that starts in the cycle in which the last one ends. udma_spim_ctrl.sv starts a
+  command only in the state IDLE, which it reaches a cycle later.
+> if(tx_start_i)
+> begin
+>    s_tx_sample_in = 1'b1;
+>    if(tx_data_valid_i)
+>    begin
+>       tx_data_ready_o = 1'b1;
+>       tx_state_next = TX_SEND;
+>       s_tx_shift_reg   = tx_data_i;
+|    end
+|    else
+>       tx_state_next = TX_WAIT_DATA;
+
+reason: A command that starts in the cycle in which the last one ends. udma_spim_ctrl.sv starts a
+  command only in the state IDLE, which it reaches a cycle later.
+> if(rx_start_i)
+> begin
+>     s_sample_rx_in = 1'b1;
+>     rx_state_next  = RX_RECEIVE;
+
+file: rtl/udma/udma_i2c/rtl/udma_i2c_bus_ctrl.sv
+
+reason: Unreachable: udma_i2c_control.sv sends only the commands listed before it.
+> default:        CS <= S_IDLE;
+
+reason: Unreachable: the state variable only ever holds one of the states listed before it.
+> default:
+> begin
+>   CS <= S_IDLE;
+>   cmd_ack_o <= 1'b0;
+>   scl_oen   <= 1'b1; // set SCL low
+>   sda_oen   <= 1'b1;
+>   sda_chk   <= 1'b0; // don't check SDA output (SCL low)
+
+file: rtl/udma/udma_i2c/rtl/udma_i2c_control.sv
+
+reason: Unreachable: the bit counter is always 0 when an I2C_WAIT_EV command starts, and it does not
+  change while the command waits.
+> else if (s_event && !(r_bits == 'h0))
+> begin
+>     s_bits             = r_bits - 1;
+>     NS = ST_WAIT_EV;
+
+reason: Unreachable: the state variable only ever holds one of the states listed before it.
+> default:
+> begin
+>     NS  = ST_WAIT_IN_CMD;
+>     s_en_bus_ctrl       = 1'b0;
+>     s_data_tx_ready     = 1'b0;
+>     s_bus_if_cmd        = `I2C_CONTROL_BUS_CMD_NONE;
+>     s_bus_if_cmd_valid  = 1'b0;
+>     s_rd_ack            = r_rd_ack;
+>     s_sample_wd         = r_sample_wd;
+>     s_rpt_num           = r_rpt_num;
+>     s_bits              = r_bits;
+>     s_data              = r_data;
+
+file: rtl/udma/udma_i2c/rtl/udma_i2c_reg_if.sv
+
+reason: Reads of offsets that hold no register. The User Manual reserves them: reading one is
+  UNDEFINED.
+> default:
+>     cfg_data_o = 'h0;

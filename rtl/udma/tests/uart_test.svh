@@ -29,6 +29,7 @@ class uart_test extends udma_test_base;
       run_port(0);
       run_port(1);
     join
+    overflow_to_l2();
     top_of_l2($urandom_range(1));
     env.wait_idle(20000);
   endtask
@@ -41,6 +42,52 @@ class uart_test extends udma_test_base;
     drain(i);
     env.uart_rx(i, udma_env::random_bytes($urandom_range(40, 1)), 0, 1'b1);
     drain(i);
+  endtask
+
+  // While L2 grants no writes, both UARTs fill up and lose characters in the middle of a transfer.
+  // The rest must reach L2 in order, once L2 grants writes again. Holding L2 stops both UARTs, so
+  // this runs when neither port has another test in progress.
+  task overflow_to_l2();
+    logic [31:0] got;
+    int unsigned lost_before [2];
+    int unsigned to_lose;
+    bit          sent;
+    for (int i = 0; i < 2; i++) begin
+      env.write_reg(IdUart + i + 1, UartIrqEn, ErrIrqEn);
+      env.uart_setup(i, UartMaxBaud, 8, 1'b0, 1'b0, 0);
+      lost_before[i] = env.uart_vif[i].overflows;
+    end
+    to_lose = $urandom_range(6, 2);
+    sent    = 1'b0;
+    fork
+      begin
+        fork
+          env.uart_rx(0, udma_env::random_bytes(30), $urandom_range(3));
+          env.uart_rx(1, udma_env::random_bytes(30), $urandom_range(3));
+        join
+        sent = 1'b1;
+      end
+      begin
+        // A few characters reach L2 first.
+        #($urandom_range(80, 20) * env.uart_vif[0].bit_time);
+        env.l2_vif.hold_wo = 1'b1;
+        while (!sent && (env.uart_vif[0].overflows < lost_before[0] + to_lose ||
+                         env.uart_vif[1].overflows < lost_before[1] + to_lose)) begin
+          env.wait_cycles(1);
+        end
+        env.l2_vif.hold_wo = 1'b0;
+      end
+    join
+    for (int i = 0; i < 2; i++) begin
+      drain(i);
+      check_eq($sformatf("UART%0d lost characters while L2 was held", i),
+               32'(env.uart_vif[i].overflows >= lost_before[i] + to_lose), 32'h1);
+      env.read_reg(IdUart + i + 1, UartError, got);
+      check_eq($sformatf("UART%0d ERROR after an overflow in a transfer", i), got, 32'h1);
+      env.read_reg(IdUart + i + 1, UartError, got);
+      check_eq($sformatf("UART%0d ERROR after read", i), got, 32'h0);
+      env.write_reg(IdUart + i + 1, UartIrqEn, 32'h0);
+    end
   endtask
 
   task run_port(int i);
@@ -59,7 +106,6 @@ class uart_test extends udma_test_base;
     one_direction(i);
     parity_errors(i);
     largest_divider(i);
-    unused_offset(i);
   endtask
 
   task full_duplex(int i, real baud, int unsigned bits, bit parity, bit two_stop,
@@ -223,15 +269,6 @@ class uart_test extends udma_test_base;
   // One character with DIV = 65535, which uses every bit of the divider.
   task largest_divider(int i);
     full_duplex(i, env.uart_min_baud(), 5, 1'b0, 1'b0, 1, 0);
-  endtask
-
-  // The offsets after DATA hold no register.
-  task unused_offset(int i);
-    logic [31:0] got;
-    logic [6:0]  offset;
-    offset = 7'(4 * $urandom_range(31, UartData / 4 + 1));
-    env.read_reg(IdUart + i + 1, offset, got);
-    check_eq($sformatf("UART%0d read of an unused offset", i), got, 32'h0);
   endtask
 
   // Changing the format needs an idle line. The limit allows 5 ms, and a frame of 12 bits for each

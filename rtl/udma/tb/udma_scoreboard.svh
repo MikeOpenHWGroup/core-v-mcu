@@ -42,7 +42,6 @@ class udma_channel;
 
   transfer_t   pending [$];  // the first entry is in progress
   byte_q_t     rx_expected;  // RX: bytes that must be written to L2, in order
-  int unsigned lost = 0;     // RX: dropped characters that are still in rx_expected
   bit          second_half = 1'b0;  // TX: an unaligned beat still needs its second word
 
   // The last start of this channel
@@ -354,7 +353,8 @@ class udma_scoreboard;
   endtask
 
   // A UART that finds its RX FIFO full drops the character and flags an overflow. Losses are
-  // legal, so they are expected here, as the DUT reports them.
+  // legal, so they are expected here, as the DUT reports them. The flag comes during the stop bit
+  // of the lost character, before the next one starts, so the lost one is the newest expected.
   function void check_uart_overflows();
     logic [31:0] irq_en;
     for (int i = 0; i < 2; i++) begin
@@ -364,7 +364,11 @@ class udma_scoreboard;
         irq_en = get_shadow(IdUart + i + 1, UartIrqEn);
         if (irq_en[1]) expected_events[event_line(IdUart + i, EvUartError)]++;
         if (uart_rx[i].busy()) begin
-          uart_rx[i].lost++;
+          if (uart_rx[i].rx_expected.size() == 0) begin
+            tb_error($sformatf("UART%0d RX: overflow, but no character was expected", i));
+          end else begin
+            void'(uart_rx[i].rx_expected.pop_back());
+          end
           uart_rx_short[i]++;
         end
       end
@@ -520,13 +524,6 @@ class udma_scoreboard;
         if (channels[i].rx_expected.size() == 0) begin
           tb_error($sformatf("%s wrote 0x%02h, but no data was expected", channels[i].name, data));
         end else begin
-          // At the first byte after a lost character, the lost one is at the head of the queue.
-          // If both are the same, the loss shows up at a later byte, with the same result.
-          while (channels[i].lost != 0 && channels[i].rx_expected.size() > 1 &&
-                 data != channels[i].rx_expected[0] && data == channels[i].rx_expected[1]) begin
-            void'(channels[i].rx_expected.pop_front());
-            channels[i].lost--;
-          end
           exp = channels[i].rx_expected.pop_front();
           check_eq($sformatf("%s data at L2 0x%06h", channels[i].name, addr), {24'b0, data},
                    {24'b0, exp});
@@ -1179,11 +1176,6 @@ class udma_scoreboard;
         idle = 1'b0;
         if (verbose) tb_error($sformatf("%s: transfer incomplete, %0d bytes left",
                                         channels[i].name, channels[i].pending[0].size));
-      end
-      // Once a channel is idle, what is left of rx_expected can only be lost characters.
-      if (!channels[i].busy() && channels[i].rx_expected.size() <= channels[i].lost) begin
-        channels[i].rx_expected.delete();
-        channels[i].lost = 0;
       end
       if (channels[i].rx_expected.size() != 0) begin
         idle = 1'b0;
