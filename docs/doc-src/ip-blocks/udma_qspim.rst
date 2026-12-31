@@ -325,8 +325,8 @@ The most significant bit of the word is always sent first.
 |                           |        |                                                                  |
 |                           |        | - 0x0: Wait for SoC event specified by EVENT_ID                  |
 |                           |        | - 0x1: Wait for number of cycles specified in CYCLE_COUNT        |
-|                           |        | - 0x2: Reserved                                                  |
-|                           |        | - 0x3: Reserved                                                  |
+|                           |        | - 0x2: reserved, do not use, behaviour is UNDEFINED.             |
+|                           |        | - 0x3: reserved, do not use, behaviour is UNDEFINED.             |
 |                           |        |                                                                  |
 +---------------------------+--------+------------------------------------------------------------------+
 | WAIT_CYC                  | 7:0    |                                                                  |
@@ -389,6 +389,7 @@ The most significant bit of the word is always sent first.
 |                      |        | - 0x0: 1 word per transfer                                       |
 |                      |        | - 0x1: 2 words per transfer                                      |
 |                      |        | - 0x2: 4 words per transfer                                      |
+|                      |        | - 0x3: reserved, do not use, behaviour is UNDEFINED.             |
 +----------------------+--------+------------------------------------------------------------------+
 | BITS_WORD            | 20:16  | Number of bits in a word, minus one:                             |
 |                      |        |                                                                  |
@@ -437,6 +438,7 @@ The most significant bit of the word is always sent first.
 |                      |        | - 0x0: 1 word per transfer                                       |
 |                      |        | - 0x1: 2 words per transfer                                      |
 |                      |        | - 0x2: 4 words per transfer                                      |
+|                      |        | - 0x3: reserved, do not use, behaviour is UNDEFINED.             |
 +----------------------+--------+------------------------------------------------------------------+
 | BITS_WORD            | 20:16  | Number of bits in a word, minus one:                             |
 |                      |        |                                                                  |
@@ -595,6 +597,7 @@ Here, the SPI_CMD_SEND_CMD command executes 10 times automatically.
 |                      |        | - 0x0: 1 word per transfer/receive                            |
 |                      |        | - 0x1: 2 words per transfer/receive                           |
 |                      |        | - 0x2: 4 words per transfer/receive                           |
+|                      |        | - 0x3: reserved, do not use, behaviour is UNDEFINED.          |
 +----------------------+--------+---------------------------------------------------------------+
 | BITS_WORD            | 20:16  | Number of bits in a word, minus one:                          |
 |                      |        |                                                               |

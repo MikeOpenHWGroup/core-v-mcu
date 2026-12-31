@@ -624,6 +624,11 @@ UDMA_RST
 |                   |       |        |          |                                                                  |
 +-------------------+-------+--------+----------+------------------------------------------------------------------+
 
+Any offset that is not listed above is reserved, do not use, behaviour is UNDEFINED.
+The same applies to the CSRs of each uDMA peripheral:
+an offset that the chapter of that peripheral does not list is reserved, do not use,
+behaviour is UNDEFINED.
+
 .. note::
    Most of the CSRs associated with the Micro-DMA are actually uDMA peripheral CSRs.
    While the uDMA subsystem implements the selection logic for uDMA peripheral CSRs, this is transparent to the user.
