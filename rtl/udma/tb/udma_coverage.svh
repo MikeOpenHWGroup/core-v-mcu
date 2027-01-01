@@ -352,6 +352,37 @@ class udma_coverage;
     cp_result: coverpoint result;
   endgroup
 
+  // ------------------------------------------------------------------------------------------
+  // Filter
+  // ------------------------------------------------------------------------------------------
+  // The modes that accumulate have no bins, because the scoreboard cannot predict them yet.
+  covergroup cg_filter with function sample(filter_au_cfg_t au, int unsigned size_a,
+                                            int unsigned size_out, int unsigned count,
+                                            logic [1:0] align_a, logic [1:0] align_out);
+    cp_mode: coverpoint au.mode {
+      ignore_bins accumulate = {FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
+    }
+    cp_signed: coverpoint au.use_signed {bins is_unsigned = {0}; bins is_signed = {1};}
+    cp_shift: coverpoint au.shift {bins none = {0}; bins to_31 = {[1:31]};}
+    cp_size_a: coverpoint size_a {bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};}
+    cp_size_out: coverpoint size_out {
+      bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};
+    }
+    cp_count: coverpoint count {bins one = {1}; bins more = {[2:$]};}
+    cp_align_a: coverpoint align_a {bins offset[] = {[0:3]};}
+    cp_align_out: coverpoint align_out {bins offset[] = {[0:3]};}
+    x_mode_signed: cross cp_mode, cp_signed;
+    x_signed_shift: cross cp_signed, cp_shift;
+    x_signed_size: cross cp_signed, cp_size_a;
+  endgroup
+
+  // The second operand, in the modes that read it from L2
+  covergroup cg_filter_b with function sample(int unsigned size_b, bit use_signed);
+    cp_size: coverpoint size_b {bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};}
+    cp_signed: coverpoint use_signed {bins is_unsigned = {0}; bins is_signed = {1};}
+    x_size_signed: cross cp_size, cp_signed;
+  endgroup
+
   local bit          i2c_has_repeat [2] = '{1'b0, 1'b0};  // the last command was a repeat
   local bit          i2c_is_address [2] = '{1'b0, 1'b0};  // the next byte written is an address
   local int unsigned i2c_operand_no [2] = '{0, 0};
@@ -393,6 +424,8 @@ class udma_coverage;
     cg_i2c_reset     = new();
     cg_i2c_stretch   = new();
     cg_i2c_arbitration = new();
+    cg_filter        = new();
+    cg_filter_b      = new();
   endfunction
 
   function void transfer(channel_e channel, int i, l2_addr_t addr, int unsigned size,
@@ -403,6 +436,13 @@ class udma_coverage;
     if (channel inside {ChQspiRx, ChQspiTx}) begin
       cg_datasize.sample(channel == ChQspiRx, beat, addr[1:0], size % beat != 0);
     end
+  endfunction
+
+  function void filter(filter_au_cfg_t au, bit two_operands, int unsigned size_a,
+                       int unsigned size_b, int unsigned size_out, int unsigned count,
+                       logic [1:0] align_a, logic [1:0] align_out);
+    cg_filter.sample(au, size_a, size_out, count, align_a, align_out);
+    if (two_operands) cg_filter_b.sample(size_b, au.use_signed);
   endfunction
 
   function void spi_command(int i, logic [31:0] cmd);

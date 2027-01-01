@@ -30,6 +30,7 @@ package udma_tests_pkg;
   `include "i2c_test.svh"
   `include "i2c_bus_test.svh"
   `include "core_test.svh"
+  `include "filter_test.svh"
   `include "concurrent_test.svh"
   `include "random_test.svh"
 
@@ -42,6 +43,7 @@ package udma_tests_pkg;
     i2c_test        i2c;
     i2c_bus_test    i2c_bus;
     core_test       core;
+    filter_test     filt;
     concurrent_test concurrent;
     random_test     random;
     case (name)
@@ -76,6 +78,10 @@ package udma_tests_pkg;
       "core_test": begin
         core = new();
         return core;
+      end
+      "filter_test": begin
+        filt = new();
+        return filt;
       end
       "concurrent_test": begin
         concurrent = new();

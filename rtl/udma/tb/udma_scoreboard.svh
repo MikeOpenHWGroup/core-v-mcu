@@ -22,13 +22,14 @@
 //     event, as the User Manual describes.
 //   - Data sent by a link partner, or predicted from the flash reference, must be written to the
 //     L2 buffer of the matching RX channel.
+//   - Starting the Filter predicts its results from the operands in L2 and from its registers.
 //   - Every L2 access must match the next address of an active channel.
 //   - Every event must be predicted, and every predicted event must occur.
 
 // One DMA channel.
 class udma_channel;
   string       name;
-  int unsigned event_id;  // event line raised at the end of each transfer
+  int unsigned event_id;  // event line raised at the end of each transfer, or NumEvents if none
   bit          is_rx;
   bit          fixed_size;  // the beat size is fixed, not taken from the CFG register
   int unsigned beat_bytes;
@@ -240,6 +241,7 @@ class udma_scoreboard;
   udma_channel channels [$];
   udma_channel uart_rx [2], uart_tx [2], qspi_rx [2], qspi_tx [2], qspi_cmd [2];
   udma_channel i2c_rx [2], i2c_tx [2];
+  udma_channel filter_a, filter_b, filter_out;
 
   int unsigned expected_events [NumEvents];
   int unsigned actual_events [NumEvents];
@@ -317,6 +319,13 @@ class udma_scoreboard;
       i2c_failed[i]   = 1'b0;
       i2c_stretches_seen[i] = 0;
     end
+    // The Filter has one event for the whole operation, and none for its TX channels.
+    filter_a   = new("Filter operand A", NumEvents, 1'b0, 1'b0, 4);
+    filter_b   = new("Filter operand B", NumEvents, 1'b0, 1'b0, 4);
+    filter_out = new("Filter results", 4 * IdFilter, 1'b1, 1'b0, 4);
+    channels.push_back(filter_a);
+    channels.push_back(filter_b);
+    channels.push_back(filter_out);
     foreach (expected_events[i]) begin
       expected_events[i] = 0;
       actual_events[i]   = 0;
@@ -385,7 +394,7 @@ class udma_scoreboard;
   function void check_events();
     logic [127:0] ev;
     ev = event_vif.events ^ idle_events;
-    // The filter is only started by csr_test, and its event lines are out of scope.
+    // csr_test starts the Filter only to read back its registers.
     if (csr_mode) ev[4*IdFilter +: 4] = '0;
     if (ev == '0) return;
     for (int unsigned i = 0; i < NumEvents; i++) begin
@@ -458,6 +467,7 @@ class udma_scoreboard;
   // For messages, such as "QSPI0 event EvQspiEndOfTransfer (line 11)"
   function string event_name(int unsigned line);
     string kinds [3] = '{"UART", "QSPI", "I2C"};
+    if (line == 4 * IdFilter) return $sformatf("Filter end-of-transfer event (line %0d)", line);
     if (line >= 4 * IdSdio) return $sformatf("event on line %0d", line);
     return $sformatf("%s%0d event %s (line %0d)", kinds[line / 8], instance_of(line),
                      event_of(line).name(), line);
@@ -656,6 +666,8 @@ class udma_scoreboard;
       end
       if (offset == RxCfg && data[4]) start_channel(i2c_rx[i], ChI2cRx, i, slot, RxSaddr);
       if (offset == TxCfg && data[4]) start_channel(i2c_tx[i], ChI2cTx, i, slot, TxSaddr);
+    end else if (id == IdFilter) begin
+      if (offset == FilterCmd && data[0]) predict_filter();
     end
   endfunction
 
@@ -708,6 +720,75 @@ class udma_scoreboard;
       ChI2cTx:   predict_i2c(ch.instance_no, slot);
       default:   ;  // an RX channel: the peripheral's data is predicted when it is sent
     endcase
+  endfunction
+
+  // The Filter starts: predict its L2 accesses, its results and its event. Only whole buffers of
+  // equal length are supported, in linear order, without the modes that accumulate.
+  function void predict_filter();
+    filter_au_cfg_t au;
+    logic [31:0]    reg0, reg1, a, b, result;
+    int unsigned    count, size_a, size_b, size_out;
+    l2_addr_t       addr_a, addr_b, addr_out;
+    bit             two;
+    au       = get_shadow(IdFilter + 1, FilterAuCfg);
+    reg0     = get_shadow(IdFilter + 1, FilterAuReg0);
+    reg1     = get_shadow(IdFilter + 1, FilterAuReg1);
+    two      = filter_uses_b(au.mode);
+    count    = filter_count(FilterTxCh0);
+    size_a   = filter_datasize(FilterTxCh0);
+    size_b   = filter_datasize(FilterTxCh1);
+    size_out = filter_datasize(FilterRxCh);
+    addr_a   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh0));
+    addr_b   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh1));
+    addr_out = l2_addr_t'(get_shadow(IdFilter + 1, FilterRxCh));
+    if (filter_a.busy() || filter_b.busy() || filter_out.busy() || au.bypass ||
+        filter_accumulates(au.mode) || filter_count(FilterRxCh) != count ||
+        (two && filter_count(FilterTxCh1) != count) ||
+        get_shadow(IdFilter + 1, FilterFilt) != (two ? FilterTwoBuffers : FilterOneBuffer)) begin
+      tb_error("Filter: the scoreboard cannot predict this operation");
+      return;
+    end
+    for (int unsigned i = 0; i < count; i++) begin
+      a = filter_operand(read_beat(addr_a + l2_addr_t'(i << size_a), size_a), size_a,
+                         au.use_signed);
+      b = filter_operand(read_beat(addr_b + l2_addr_t'(i << size_b), size_b), size_b,
+                         au.use_signed);
+      result = filter_result(au.mode, a, b, reg0, reg1);
+      // It is not decided yet whether the shift of an unsigned result may copy bit 31.
+      if (!au.use_signed && au.shift != 0 && result[31]) begin
+        tb_error("Filter: shift of an unsigned result with bit 31 set");
+      end
+      result = 32'($signed(result) >>> au.shift);
+      for (int unsigned k = 0; k < (1 << size_out); k++) begin
+        filter_out.rx_expected.push_back(result[8*k +: 8]);
+      end
+    end
+    filter_a.start(addr_a, count << size_a, 1 << size_a);
+    if (two) filter_b.start(addr_b, count << size_b, 1 << size_b);
+    filter_out.start(addr_out, count << size_out, 1 << size_out);
+    expected_events[filter_out.event_id]++;
+    cov.filter(au, two, size_a, size_b, size_out, count, addr_a[1:0], addr_out[1:0]);
+  endfunction
+
+  // Elements in a buffer of the Filter: LEN0 is that minus one. base is the channel's ADD register.
+  function int unsigned filter_count(logic [6:0] base);
+    return get_shadow(IdFilter + 1, base + 7'h8) + 1;
+  endfunction
+
+  // 0, 1 or 2 for elements of 1, 2 or 4 bytes. MODE, in bits 9:8, must be 0: linear.
+  function int unsigned filter_datasize(logic [6:0] base);
+    logic [31:0] cfg;
+    cfg = get_shadow(IdFilter + 1, base + 7'h4);
+    if (cfg[9:8] != 0) tb_error("Filter: the scoreboard supports linear buffers only");
+    return 32'(cfg[1:0]);
+  endfunction
+
+  // 1 << datasize bytes from L2
+  function logic [31:0] read_beat(l2_addr_t addr, int unsigned datasize);
+    read_beat = '0;
+    for (int unsigned k = 0; k < (1 << datasize); k++) begin
+      read_beat[8*k +: 8] = l2_vif.mem.data[addr + l2_addr_t'(k)];
+    end
   endfunction
 
   function byte_q_t read_buffer(int unsigned slot, logic [6:0] base);

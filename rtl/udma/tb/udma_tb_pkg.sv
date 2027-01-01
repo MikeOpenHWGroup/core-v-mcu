@@ -129,7 +129,16 @@ package udma_tb_pkg;
   localparam logic [6:0] QspiStatus = 7'h30;
   localparam logic [6:0] I2cStatus = 7'h20;
   localparam logic [6:0] I2cSetup = 7'h24;
+  // Filter. Each of its channels has an ADD register, then CFG, LEN0, LEN1 and LEN2.
+  localparam logic [6:0] FilterTxCh0 = 7'h00;  // operand A
+  localparam logic [6:0] FilterTxCh1 = 7'h14;  // operand B
+  localparam logic [6:0] FilterRxCh = 7'h28;   // the results
+  localparam logic [6:0] FilterAuCfg = 7'h3C;
+  localparam logic [6:0] FilterAuReg0 = 7'h40;
+  localparam logic [6:0] FilterAuReg1 = 7'h44;
+  localparam logic [6:0] FilterFilt = 7'h58;
   localparam logic [6:0] FilterCmd = 7'h5C;
+  localparam logic [6:0] FilterStatus = 7'h60;
 
   localparam logic [31:0] CfgEn = 32'h10;
 
@@ -270,6 +279,70 @@ package udma_tb_pkg;
 
   // What becomes of the DUT when another controller sends a START at the same time
   typedef enum {ArbWon, ArbLostInAddress, ArbLostInData} i2c_arbitration_e;
+
+  // AU_CFG.MODE of the Filter: what it calculates from operands A and B, and registers 0 and 1
+  typedef enum logic [3:0] {
+    FiltAxB = 4'd0, FiltAxBplusReg0 = 4'd1, FiltAccAxB = 4'd2, FiltAxA = 4'd3,
+    FiltAxAplusB = 4'd4, FiltAxAminusB = 4'd5, FiltAccAxA = 4'd6, FiltAxAplusReg0 = 4'd7,
+    FiltAxReg1 = 4'd8, FiltAxReg1plusB = 4'd9, FiltAxReg1minusB = 4'd10,
+    FiltAxReg1plusReg0 = 4'd11, FiltAccAxReg1 = 4'd12, FiltAplusB = 4'd13, FiltAminusB = 4'd14,
+    FiltAplusReg0 = 4'd15
+  } filter_mode_e;
+
+  // AU_CFG of the Filter
+  typedef struct packed {
+    logic [10:0]  unused_31_21;
+    logic [4:0]   shift;
+    logic [3:0]   unused_15_12;
+    filter_mode_e mode;
+    logic [5:0]   unused_7_2;
+    logic         bypass;
+    logic         use_signed;
+  } filter_au_cfg_t;
+
+  // FILT: where the operands come from. The other values use streams, which the SoC does not have.
+  localparam logic [31:0] FilterTwoBuffers = 32'd0;
+  localparam logic [31:0] FilterOneBuffer = 32'd2;
+
+  function automatic bit filter_accumulates(filter_mode_e mode);
+    return mode inside {FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
+  endfunction
+
+  function automatic bit filter_uses_b(filter_mode_e mode);
+    return !(mode inside {FiltAxA, FiltAccAxA, FiltAxAplusReg0, FiltAxReg1, FiltAxReg1plusReg0,
+                          FiltAccAxReg1, FiltAplusReg0});
+  endfunction
+
+  // An operand as the Filter calculates with it: 1 << datasize bytes, extended to 32 bits
+  function automatic logic [31:0] filter_operand(logic [31:0] data, int unsigned datasize,
+                                                 bit use_signed);
+    case (datasize)
+      0:       return {{24{data[7] & use_signed}}, data[7:0]};
+      1:       return {{16{data[15] & use_signed}}, data[15:0]};
+      default: return data;
+    endcase
+  endfunction
+
+  // The result before the shift. Not for the modes that accumulate.
+  function automatic logic [31:0] filter_result(filter_mode_e mode, logic [31:0] a, logic [31:0] b,
+                                                logic [31:0] reg0, logic [31:0] reg1);
+    case (mode)
+      FiltAxB:            return a * b;
+      FiltAxBplusReg0:    return a * b + reg0;
+      FiltAxA:            return a * a;
+      FiltAxAplusB:       return a * a + b;
+      FiltAxAminusB:      return a * a - b;
+      FiltAxAplusReg0:    return a * a + reg0;
+      FiltAxReg1:         return a * reg1;
+      FiltAxReg1plusB:    return a * reg1 + b;
+      FiltAxReg1minusB:   return a * reg1 - b;
+      FiltAxReg1plusReg0: return a * reg1 + reg0;
+      FiltAplusB:         return a + b;
+      FiltAminusB:        return a - b;
+      FiltAplusReg0:      return a + reg0;
+      default:            return '0;
+    endcase
+  endfunction
 
   // --------------------------------------------------------------------------------------------
   // Reporting

@@ -42,8 +42,8 @@ GROUPS = (
     ("UART", ("rtl/udma/udma_uart/",)),
     ("QSPI", ("rtl/udma/udma_qspi/",)),
     ("I2C", ("rtl/udma/udma_i2c/",)),
-    ("SDIO, camera and filter (register tests only)",
-     ("rtl/udma/udma_sdio/", "rtl/udma/udma_camera/", "rtl/udma/udma_filter/")),
+    ("Filter (partly tested)", ("rtl/udma/udma_filter/",)),
+    ("SDIO and Camera (register tests only)", ("rtl/udma/udma_sdio/", "rtl/udma/udma_camera/")),
     ("Shared library cells", ("rtl/logint_dc_fifo_xbar/", "rtl/vendor/")),
     ("Other RTL", ("",)),
 )

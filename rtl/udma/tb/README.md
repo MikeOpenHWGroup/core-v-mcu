@@ -110,6 +110,7 @@ The tests are in `rtl/udma/tests`:
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
 | `core_test` | Continuous mode on every UART, QSPI and I2C channel; `CLR` on the UART and QSPI RX channels and the UART TX channel; QSPI transfers whose size is not a multiple of `DATASIZE`; and unaligned QSPI command lists; see below |
+| `filter_test` | The uDMA Filter, from L2 to L2: every mode that does not accumulate, signed and unsigned, with all data sizes and alignments, and the `STATUS` flag; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -181,6 +182,13 @@ for every size from one byte to three accesses, at every alignment.
 When the size is not a multiple of the access, the last access is shorter.
 
 The test also places QSPI command lists at each offset from a word boundary.
+
+### Filter
+
+`filter_test` runs the Filter on random data from one or two L2 buffers.
+It also runs an example of what software would use it for:
+it turns the readings of an ADC into millivolts.
+What it leaves out is listed under [Limits](#limits).
 
 ### Random transfers
 
@@ -270,7 +278,8 @@ It needs `python3`, which Verilator needs as well.
 
 **Code coverage** shows which lines ran, and which way each branch went, for each RTL file.
 Only the RTL counts: the testbench, the tests and the flash model are left out.
-SDIO, camera and filter are listed apart from the rest, because they have register tests only.
+SDIO and Camera are listed apart from the rest, because they have register tests only.
+So is the Filter, which is only partly tested.
 
 Two files help to close the holes in code coverage:
 
@@ -287,7 +296,7 @@ Excluded code still counts as not covered in the percentages.
 `coverage_exclusion_rationale.txt` quotes the code instead of giving line numbers.
 If the code changes, or is covered after all, the summary lists the entry as out of date.
 The UART, QSPI, I2C and uDMA core should have no uncovered line without a reason,
-except for the lines that only the filter uses.
+except in `io_tx_fifo_mark.sv`, which only the Filter uses.
 For a new uncovered line, write a test.
 Add an entry to `coverage_exclusion_rationale.txt` only if the line is deliberately excluded:
 its behaviour is UNDEFINED, or no test could reach it.
@@ -319,7 +328,8 @@ For a new feature, add its bins to `udma_coverage.svh` along with its tests.
 `init_known_issues` in `udma_tb_pkg.sv` lists where the RTL
 is known to differ from the CORE-V-MCU User Manual or to misbehave.
 The User Manual (`docs/doc-src`) is the only reference for CSR behavior.
-It does not cover the filter, so the filter's checks follow the RTL.
+It does not cover the Filter, so the Filter's checks follow
+`rtl/udma/udma_filter/docs/FILTER_reference.xlsx` and the comments in the RTL.
 `make ci` reports these without failing, and any other mismatch fails the run.
 When an issue no longer occurs, the log says so and the entry should be removed.
 
@@ -333,7 +343,11 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   apart from those waived, with reasons, in `udma_tb.vlt`.
   Verilator handles `1'bz` on simple tristate nets, such as the QSPI data lines.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
-- SDIO, camera and filter have register checks only, with no data transfers.
+- SDIO and Camera have register checks only, with no data transfers.
+- These parts of the Filter are not tested: the modes that accumulate, bypass, the threshold unit,
+  address modes other than linear, operands from a stream,
+  and the shift of an unsigned result whose bit 31 is 1.
+  The Filter runs only in `filter_test`, and never together with other transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`
   and `I2C_WAIT_EV`.

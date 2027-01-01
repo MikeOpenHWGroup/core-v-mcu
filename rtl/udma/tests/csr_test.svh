@@ -254,20 +254,20 @@ class csr_test extends udma_test_base;
           end
         end
       end
-      // Stop the filter and return its registers to their reset values.
+      // Stop the Filter and return its registers to their reset values.
       reset_peripheral(IdFilter);
     end
   endtask
 
   // A register in each peripheral whose bit 0 is plain read/write.
-  // The filter has none: its registers only read back after a commit.
+  // The Filter has none: its registers only read back after a commit.
   function logic [6:0] scratch_offset(int unsigned id);
     case (id)
       IdUart, IdUart + 1: return UartIrqEn;
       IdQspi, IdQspi + 1: return RxCfg;
       IdI2c, IdI2c + 1:   return I2cSetup;
       IdSdio:             return 7'h40;  // CLK_DIV
-      default:            return 7'h24;  // camera CFG_LL
+      default:            return 7'h24;  // Camera CFG_LL
     endcase
   endfunction
 

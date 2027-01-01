@@ -85,7 +85,7 @@ is a "rect" followed by its labels, and the arrows come last.
   <text class="title" x="1020" y="84">udma_scoreboard</text>
   <rect class="part" x="565" y="106" width="210" height="76"/>
   <text class="name" x="670" y="137">Channels</text>
-  <text class="small" x="670" y="161">14 x udma_channel</text>
+  <text class="small" x="670" y="161">17 x udma_channel</text>
   <rect class="part" x="565" y="212" width="210" height="76"/>
   <text class="name" x="670" y="243">Register shadow</text>
   <text class="small" x="670" y="267">last value of each write</text>
@@ -115,17 +115,18 @@ is a "rect" followed by its labels, and the arrows come last.
   <text class="small" x="787" y="746">L2 access, CSRs</text>
   <rect class="part" x="920" y="566" width="185" height="96"/>
   <text class="name" x="1012" y="619">QSPI x 2</text>
-  <rect class="limit" x="920" y="680" width="185" height="80"/>
-  <text class="name" x="1012" y="706">SDIO, camera, filter</text>
-  <text class="small" x="1012" y="728">register tests only:</text>
-  <text class="small" x="1012" y="747">no data transfers</text>
+  <rect class="limit" x="920" y="673" width="185" height="52"/>
+  <text class="name" x="1012" y="695">SDIO, Camera</text>
+  <text class="small" x="1012" y="715">register tests only</text>
+  <rect class="limit" x="920" y="735" width="185" height="34"/>
+  <text class="name" x="1012" y="758">Filter</text>
   <rect class="part" x="920" y="780" width="185" height="50"/>
   <text class="name" x="1012" y="811">UART x 2</text>
   <rect class="part" x="920" y="850" width="185" height="50"/>
   <text class="name" x="1012" y="881">I2C x 2</text>
   <rect class="tb" x="705" y="918" width="400" height="44"/>
   <text x="905" y="946"><tspan class="name">Checks inside the DUT</tspan> (udma_checks.sv)</text>
-  <path class="wire" d="M870,614 H920 M870,720 H920 M870,805 H920 M870,875 H920"/>
+  <path class="wire" d="M870,614 H920 M870,699 H920 M870,752 H920 M870,805 H920 M870,875 H920"/>
 
   <!-- Interfaces on the DUT's system side -->
   <rect class="tb" x="530" y="510" width="150" height="130"/>

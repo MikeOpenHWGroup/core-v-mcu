@@ -37,9 +37,9 @@
 #
 # An entry whose code has changed or is covered now is reported as out of date.
 #
-# The lines that only the uDMA filter uses have no reason here, because they need tests of their
-# own: the external channels in udma_rx_channels.sv, and io_tx_fifo_mark.sv. SDIO, camera and the
-# filter itself have none either, because they have register tests only.
+# Code that needs more tests has no reason here: SDIO and Camera, which have register tests only, and
+# the Filter, which is only partly tested. That includes io_tx_fifo_mark.sv, which only the Filter
+# uses.
 
 file: rtl/udma/udma_core/rtl/common/udma_ctrl.sv
 

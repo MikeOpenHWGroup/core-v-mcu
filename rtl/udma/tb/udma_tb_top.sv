@@ -202,7 +202,7 @@ module udma_tb_top #(
     initial env.i2c_vif[i] = vif;
   end
 
-  // SDIO and camera have no link partner: idle SDIO bus, static camera.
+  // SDIO and Camera have no link partner: idle SDIO bus, static Camera pins.
   assign perio_in[`PERIO_SDIO0_CLK +: `PERIO_SDIO_NPORTS] = '1;
   assign perio_in[`PERIO_CAM0_CLK +: `PERIO_CAM_NPORTS]   = '0;
 

@@ -22,7 +22,7 @@ typedef enum {
   RegWo,      // write only: always reads 0
   RegAddr,    // channel start address: reads the channel's current address
   RegSize,    // channel size: reads the channel's remaining bytes
-  RegCommit,  // filter: reads back the values committed when the filter starts
+  RegCommit,  // Filter: reads back the values committed when the Filter starts
   RegAction   // writing has side effects: only the reset value is checked generically
 } reg_kind_e;
 
@@ -118,7 +118,7 @@ class udma_reg_model;
     add("CAM.CFG_FILTER", IdCam + 1, 7'h30, RegRw, 0, 32'hFFFF_FFFF);
     add("CAM.VSYNC_POLARITY", IdCam + 1, 7'h34, RegRw, 0, 32'h1);
 
-    // The filter is not in the manual. These values come from FILTER_reference.xlsx.
+    // The Filter is not in the manual. These values come from FILTER_reference.xlsx.
     // The RX_CH registers read back wrongly in the RTL: see FILTER_RX_READBACK.
     for (int unsigned i = 0; i < 2; i++) begin
       n = $sformatf("FILTER.TX_CH%0d_", i);

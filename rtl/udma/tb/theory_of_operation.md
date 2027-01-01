@@ -59,10 +59,14 @@ So a new directed test usually needs no checking code of its own.
 and the reporting functions. It also includes the four class files,
 while `udma_tests_pkg.sv` includes the tests.
 
-The DUT has two UARTs, two QSPIs and two I2C controllers.
-Everything that belongs to one of them is an array with an index `i` of 0 or 1.
-SDIO, camera and filter have register tests only:
-their pins are idle, and the scoreboard has no channels for them.
+The DUT supports nine peripherals:
+two UARTs, two QSPIs, two I2C controllers, one SDIO, one Camera and one Filter.
+Everything that belongs to a UART, a QSPI or an I2C controller is an array
+with an index `i` of 0 or 1, in the DUT and in the testbench.
+Unlike the other peripherals, the Filter has no I/O pins:
+it reads its operands from L2, and writes its results there.
+Currently the SDIO and Camera are exposed to register tests only:
+the testbench keeps their pins idle, and the scoreboard has no channels for them.
 
 ## Compared with UVM
 
@@ -270,6 +274,15 @@ See [The plan and the SPI interface](#the-plan-and-the-spi-interface).
   This is the shortest setup time that any I2C mode up to Fast-mode Plus allows.
   It also checks the shortest time that SCL is high, if the test sets a limit for the bus speed.
 
+### Filter
+
+- When software starts the Filter, the scoreboard reads the operands from L2
+  and calculates the results, which must then be written to L2.
+- The Filter's three channels have no events of their own.
+  The scoreboard expects one event for the whole operation.
+  It can come before the last results are in L2, so `filter_run` waits for the results.
+- The scoreboard reports an error if a test uses a setting that it cannot predict.
+
 ### Continuous mode
 
 The scoreboard takes the next buffer from the register shadow at each channel event,
@@ -389,7 +402,7 @@ because they would mostly report what the test had no time to finish.
 
 ### Adding a peripheral
 
-SDIO, camera and filter still need this. I2C is the simplest complete example.
+SDIO and Camera still need this. I2C is the simplest complete example.
 
 1. Write an interface that plays the device at the other end, and decodes the pins into a queue.
    Connect it in `udma_tb_top.sv`, and add its handle to `udma_env` and `udma_scoreboard`.

@@ -608,4 +608,44 @@ class udma_env;
     q.push_back(8'h20);
     return q;
   endfunction
+
+  // ------------------------------------------------------------------------------------------
+  // Filter
+  // ------------------------------------------------------------------------------------------
+  // Put operands into L2, run one operation on them, and wait until all results are in L2, which
+  // can be after the event. Each data size is 0, 1 or 2, for 1, 2 or 4 bytes. b is used only by the
+  // modes with a second operand, and must then be as long as a.
+  task filter_run(filter_au_cfg_t au, logic [31:0] reg0, logic [31:0] reg1, word_q_t a,
+                  int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out);
+    int unsigned out_bytes;
+    out_bytes = a.size() << size_out;
+    filter_buffer(FilterTxCh0, store(pack(a, size_a), $urandom_range(3)), size_a, a.size());
+    if (filter_uses_b(au.mode)) begin
+      filter_buffer(FilterTxCh1, store(pack(b, size_b), $urandom_range(3)), size_b, b.size());
+    end
+    filter_buffer(FilterRxCh, alloc(out_bytes, $urandom_range(3)), size_out, a.size());
+    write_reg(IdFilter + 1, FilterAuCfg, au);
+    write_reg(IdFilter + 1, FilterAuReg0, reg0);
+    write_reg(IdFilter + 1, FilterAuReg1, reg1);
+    write_reg(IdFilter + 1, FilterFilt,
+              filter_uses_b(au.mode) ? FilterTwoBuffers : FilterOneBuffer);
+    write_reg(IdFilter + 1, FilterCmd, 32'h1);
+    wait_cycles(1);
+    wait_channel(sb.filter_out, 20000);
+    wait_cycles(10);
+  endtask
+
+  // Set up one channel of the Filter. base is the offset of its ADD register.
+  task filter_buffer(logic [6:0] base, l2_addr_t addr, int unsigned datasize, int unsigned count);
+    write_reg(IdFilter + 1, base, L2Base | 32'(addr));
+    write_reg(IdFilter + 1, base + 7'h4, datasize);  // linear
+    write_reg(IdFilter + 1, base + 7'h8, count - 1);
+  endtask
+
+  // The low 1 << datasize bytes of each word
+  static function byte_q_t pack(word_q_t words, int unsigned datasize);
+    byte_q_t q;
+    foreach (words[i]) for (int k = 0; k < (1 << datasize); k++) q.push_back(words[i][8*k +: 8]);
+    return q;
+  endfunction
 endclass

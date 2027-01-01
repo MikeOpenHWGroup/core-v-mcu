@@ -32,7 +32,7 @@ FORMAT    ?= 8N1
 JOBS      ?= $(shell n=$$(nproc); echo $$(( n > 1 ? n / 2 : 1 )))
 
 TESTS        := csr_test uart_test qspi_test qspi_cmd_test i2c_test i2c_bus_test core_test \
-                concurrent_test
+                filter_test concurrent_test
 CI_SEEDS     ?= 1 2 3
 RANDOM_SEEDS ?= 1 2 3 4 5 6 7 8
 
@@ -64,7 +64,8 @@ SOLVER := $(firstword $(or $(VERILATOR_SOLVER),z3))
 FAULTS := apb_rdata:csr_test event_extra:csr_test \
           l2_rdata:uart_test l2_wdata:uart_test event_drop:uart_test uart_rx:uart_test \
           l2_rdata:qspi_test l2_wdata:qspi_test flash_io:qspi_test event_drop:qspi_test \
-          l2_rdata:i2c_test l2_wdata:i2c_test i2c_read:i2c_test event_drop:i2c_test
+          l2_rdata:i2c_test l2_wdata:i2c_test i2c_read:i2c_test event_drop:i2c_test \
+          l2_rdata:filter_test l2_wdata:filter_test event_drop:filter_test
 
 # Each patch puts one bug into a copy of the RTL.
 PATCHES := $(sort $(wildcard $(TB_DIR)/mutants/*.patch))

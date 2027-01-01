@@ -1,0 +1,26 @@
+# Copyright 2026 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The modes that subtract operand B (5, 10 and 14) add it instead, because s_sum_inv is not used.
+--- a/rtl/udma/udma_filter/rtl/udma_filter_au.sv
++++ b/rtl/udma/udma_filter/rtl/udma_filter_au.sv
+@@ -129,7 +129,7 @@
+     assign output_valid_o = s_sum_acc ? r_accoutvalid : r_sample_out;
+     assign output_datasize_o = operanda_datasize_i;
+ 
+-    assign s_mac = $signed(s_opa)*$signed(s_opb) + $signed(s_sum_inv ? -s_sum : s_sum);
++    assign s_mac = $signed(s_opa)*$signed(s_opb) + $signed({s_sum[31] & cfg_use_signed_i,s_sum});
+ 
+     assign s_sample_opa = output_ready_i & (operanda_valid_i & (cfg_bypass_i | !s_en_opb | (s_en_opb & operandb_valid_i)));
+     assign s_sample_opb = output_ready_i & (operanda_valid_i &                             (s_en_opb & operandb_valid_i));
