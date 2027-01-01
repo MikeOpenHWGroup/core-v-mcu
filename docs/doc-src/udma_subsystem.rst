@@ -371,7 +371,7 @@ The default byte enable mask is 0x0.
 
 The uDMA core raises the event of an RX channel
 when it has accepted the last data of the buffer from the peripheral.
-The data may not be in L2 memory yet: see :ref:`udma_event_detection`.
+The data may not be in L2 memory yet: see :ref:`udma_channel_events`.
 
 TX Channels (Read from L2 Memory)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -648,8 +648,6 @@ Clock
 
 Software can enable/disable the peripheral clock of uDMA peripherals by setting an appropriate bit of the PERIPH_CLK_ENABLE register of the uDMA core.
 
-.. _udma_event_detection:
-
 Event Detection
 ^^^^^^^^^^^^^^^^
 - Configure APB event controller to generate software events. APB event controller will pass the event ID to uDMA core.
@@ -661,16 +659,20 @@ Event Detection
 - uDMA core compares the value recived from APB event controller with the value present in UDMA_CFG_EVT register.
 - If the values are equal it generates an event to uDMA peripherals.
 
-.. note::
-   The event of a TX channel means that the whole buffer has been read from L2 memory,
-   not that the peripheral has sent it.
-   The peripheral can still hold the last part of the buffer.
+.. _udma_channel_events:
 
-.. note::
-   The event of an RX channel means that the uDMA core has accepted the whole buffer
-   from the peripheral, not that all of it is in L2 memory.
-   The last part of the buffer can reach L2 memory after the event,
-   so software that reads it immediately can get old data.
+Channel Events
+^^^^^^^^^^^^^^
+
+Each channel raises its event once for each buffer:
+
+- The event of a TX channel means that the whole buffer has been read from L2 memory,
+  not that the peripheral has sent it.
+  The peripheral can still hold the last part of the buffer.
+- The event of an RX channel means that the uDMA core has accepted the whole buffer
+  from the peripheral, not that all of it is in L2 memory.
+  The last part of the buffer can reach L2 memory after the event,
+  so software that reads it immediately can get old data.
 
 .. _udma_l2_buffers:
 
@@ -698,11 +700,10 @@ Continuous Mode
 In continuous mode, a channel transfers one buffer after another, without a new start by software.
 To use it, start the channel with CONTINUOUS = 1 and EN = 1 in its CFG CSR.
 
-The channel loads the next buffer together with its last L2 access to the current one.
-At that moment:
-
-- it reads the start address and size of the next buffer from the SADDR and SIZE CSRs, and
-- it raises its channel event.
+The channel loads the next buffer when it raises the event of the current one
+(see :ref:`udma_channel_events`).
+At that moment, it reads the start address and size of the next buffer
+from the SADDR and SIZE CSRs.
 
 If software has not written these CSRs since the last time, the channel uses the same buffer again.
 To give each buffer its own address or size, write both CSRs after one channel event
@@ -982,7 +983,8 @@ The output interface is used to return the current values(via output interface) 
 
 - ``rx_lin_events_o``: Event signal from RX.
 
-The uDMA core uses this interface to raise an event after reading data of size provided by rx_lin_cfg_size_i pin from L2 memory.
+The uDMA core uses this interface to raise an event
+after accepting data of the size provided by the rx_lin_cfg_size_i pin from the peripheral.
 
 **Stream inerface**
 
