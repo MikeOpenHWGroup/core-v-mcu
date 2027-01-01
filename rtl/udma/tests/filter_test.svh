@@ -55,7 +55,7 @@ class filter_test extends udma_test_base;
   task operation(filter_mode_e mode, bit use_signed, int unsigned size, int unsigned shift);
     filter_au_cfg_t au;
     word_q_t        a, b;
-    logic [31:0]    reg0, reg1, next_a, next_b, result;
+    logic [31:0]    reg0, reg1;
     int unsigned    size_b, count;
     au            = '0;
     au.mode       = mode;
@@ -65,17 +65,9 @@ class filter_test extends udma_test_base;
     reg1          = $urandom;
     size_b        = $urandom_range(2);
     count         = ($urandom_range(4) == 0) ? 1 : $urandom_range(40, 2);
-    // Whether the shift of an unsigned result may copy bit 31 is not decided, so keep that bit 0.
-    if (!use_signed && shift != 0) reg0[31] = 1'b0;
     repeat (count) begin
-      do begin
-        next_a = $urandom;
-        next_b = $urandom;
-        result = filter_result(mode, filter_operand(next_a, size, use_signed),
-                               filter_operand(next_b, size_b, use_signed), reg0, reg1);
-      end while (!use_signed && shift != 0 && result[31]);
-      a.push_back(next_a);
-      b.push_back(next_b);
+      a.push_back($urandom);
+      b.push_back($urandom);
     end
     env.l2_vif.grant_percent = $urandom_range(100, 20);
     if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, shift %0d", mode.name(),

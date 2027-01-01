@@ -15,7 +15,7 @@
 # The modes that subtract operand B (5, 10 and 14) add it instead, because s_sum_inv is not used.
 --- a/rtl/udma/udma_filter/rtl/udma_filter_au.sv
 +++ b/rtl/udma/udma_filter/rtl/udma_filter_au.sv
-@@ -129,7 +129,7 @@
+@@ -132,7 +132,7 @@
      assign output_valid_o = s_sum_acc ? r_accoutvalid : r_sample_out;
      assign output_datasize_o = operanda_datasize_i;
  

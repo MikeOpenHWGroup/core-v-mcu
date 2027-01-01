@@ -754,11 +754,8 @@ class udma_scoreboard;
       b = filter_operand(read_beat(addr_b + l2_addr_t'(i << size_b), size_b), size_b,
                          au.use_signed);
       result = filter_result(au.mode, a, b, reg0, reg1);
-      // It is not decided yet whether the shift of an unsigned result may copy bit 31.
-      if (!au.use_signed && au.shift != 0 && result[31]) begin
-        tb_error("Filter: shift of an unsigned result with bit 31 set");
-      end
-      result = 32'($signed(result) >>> au.shift);
+      if (au.use_signed) result = 32'($signed(result) >>> au.shift);
+      else               result = result >> au.shift;
       for (int unsigned k = 0; k < (1 << size_out); k++) begin
         filter_out.rx_expected.push_back(result[8*k +: 8]);
       end

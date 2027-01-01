@@ -75,6 +75,7 @@ module udma_filter_au
     logic [31:0] s_opa;
     logic [31:0] s_opb;
     logic [31:0] r_accumulator;
+    logic signed [32:0] s_outpreshift;
     logic [31:0] s_outpostshift;
 
     logic [31:0] r_operanda;
@@ -124,7 +125,9 @@ module udma_filter_au
       endcase // operanda_datasize_i
     end
 
-    assign s_outpostshift = $signed(r_accumulator) >>> cfg_shift_i;
+    // Shift in copies of the sign, or zeros if the result is unsigned
+    assign s_outpreshift  = {r_accumulator[31] & cfg_use_signed_i, r_accumulator};
+    assign s_outpostshift = 32'(s_outpreshift >>> cfg_shift_i);
     assign output_data_o  = s_outpostshift[31:0];
     assign output_valid_o = s_sum_acc ? r_accoutvalid : r_sample_out;
     assign output_datasize_o = operanda_datasize_i;

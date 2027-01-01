@@ -345,8 +345,7 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO and Camera have register checks only, with no data transfers.
 - These parts of the Filter are not tested: the modes that accumulate, bypass, the threshold unit,
-  address modes other than linear, operands from a stream,
-  and the shift of an unsigned result whose bit 31 is 1.
+  address modes other than linear, and operands from a stream.
   The Filter runs only in `filter_test`, and never together with other transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`
