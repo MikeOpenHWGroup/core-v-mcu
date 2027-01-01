@@ -98,7 +98,7 @@ module udma_filter_bincu
 			else
 			begin
 				r_count_of <= s_counter_of;
-				if(cfg_en_counter_i && s_th_event && input_valid_i)
+				if(cfg_en_counter_i && s_th_event && input_valid_i && input_ready_o)
 					r_counter <= r_counter + 1;
 			end
 		end

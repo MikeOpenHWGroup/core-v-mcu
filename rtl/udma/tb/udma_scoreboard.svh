@@ -748,8 +748,8 @@ class udma_scoreboard;
     if (filter_a.busy() || filter_b.busy() || filter_out.busy() || au.bypass ||
         filter_accumulates(au.mode) || filter_count(FilterRxCh) != count ||
         (two && filter_count(FilterTxCh1) != count) ||
-        (th.used ? !two || (th.count_en && th.count_goal == 0) :
-         get_shadow(IdFilter + 1, FilterFilt) != (two ? FilterTwoBuffers : FilterOneBuffer))) begin
+        (th.used && th.count_en && th.count_goal == 0) ||
+        get_shadow(IdFilter + 1, FilterFilt) != filter_connection(au.mode, th.used)) begin
       tb_error("Filter: the scoreboard cannot predict this operation");
       return;
     end
@@ -774,16 +774,18 @@ class udma_scoreboard;
     expected_events[filter_out.event_id]++;
     if (th.used) begin
       if (th.count_en && filter_ones >= 32'(th.count_goal)) expected_events[4*IdFilter+1]++;
-      cov.filter_threshold(th, au.use_signed, filter_ones);
+      cov.filter_threshold(th, two, au.use_signed, filter_ones);
     end
     cov.filter(au, two, size_a, size_b, size_out, count, addr_a[1:0], addr_out[1:0]);
   endfunction
 
   // The settings of the threshold unit
   function filter_threshold_t filter_threshold();
-    logic [31:0] cnt;
-    cnt = get_shadow(IdFilter + 1, FilterBincuCnt);
-    filter_threshold.used       = get_shadow(IdFilter + 1, FilterFilt) == FilterTwoBuffersThreshold;
+    logic [31:0] connection, cnt;
+    connection = get_shadow(IdFilter + 1, FilterFilt);
+    cnt        = get_shadow(IdFilter + 1, FilterBincuCnt);
+    filter_threshold.used       = connection == FilterTwoBuffersThreshold ||
+                                  connection == FilterOneBufferThreshold;
     filter_threshold.threshold  = get_shadow(IdFilter + 1, FilterBincuTh);
     filter_threshold.datasize   = 2'(get_shadow(IdFilter + 1, FilterBincuSetup));
     filter_threshold.count_en   = cnt[31];

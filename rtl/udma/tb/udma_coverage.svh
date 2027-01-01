@@ -384,8 +384,9 @@ class udma_coverage;
   endgroup
 
   // One sample for each operation that uses the threshold unit
-  covergroup cg_filter_threshold with function sample(filter_threshold_t th, bit use_signed,
-                                                      int unsigned ones);
+  covergroup cg_filter_threshold with function sample(filter_threshold_t th, bit two_operands,
+                                                      bit use_signed, int unsigned ones);
+    cp_operands: coverpoint two_operands {bins one = {0}; bins two = {1};}
     cp_size: coverpoint th.datasize {
       bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};
     }
@@ -393,6 +394,7 @@ class udma_coverage;
     cp_count: coverpoint {th.count_en, ones >= 32'(th.count_goal)} {
       bins off = {2'b00, 2'b01}; bins goal_missed = {2'b10}; bins goal_reached = {2'b11};
     }
+    x_operands_count: cross cp_operands, cp_count;
     x_size_signed: cross cp_size, cp_signed;
   endgroup
 
@@ -459,8 +461,9 @@ class udma_coverage;
     if (two_operands) cg_filter_b.sample(size_b, au.use_signed);
   endfunction
 
-  function void filter_threshold(filter_threshold_t th, bit use_signed, int unsigned ones);
-    cg_filter_threshold.sample(th, use_signed, ones);
+  function void filter_threshold(filter_threshold_t th, bit two_operands, bit use_signed,
+                                 int unsigned ones);
+    cg_filter_threshold.sample(th, two_operands, use_signed, ones);
   endfunction
 
   function void spi_command(int i, logic [31:0] cmd);

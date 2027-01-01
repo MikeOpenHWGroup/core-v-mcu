@@ -309,6 +309,7 @@ package udma_tb_pkg;
   localparam logic [31:0] FilterTwoBuffers = 32'd0;
   localparam logic [31:0] FilterOneBuffer = 32'd2;
   localparam logic [31:0] FilterTwoBuffersThreshold = 32'd8;
+  localparam logic [31:0] FilterOneBufferThreshold = 32'd10;
 
   // The threshold unit replaces each result by 1 if it is above the threshold, or else by 0.
   // It can also count the ones, and raise the ACT event when there are count_goal of them.
@@ -327,6 +328,12 @@ package udma_tb_pkg;
   function automatic bit filter_uses_b(filter_mode_e mode);
     return !(mode inside {FiltAxA, FiltAccAxA, FiltAxAplusReg0, FiltAxReg1, FiltAxReg1plusReg0,
                           FiltAccAxReg1, FiltAplusReg0});
+  endfunction
+
+  // The value of FILT for an operation from L2 to L2
+  function automatic logic [31:0] filter_connection(filter_mode_e mode, bit threshold);
+    if (filter_uses_b(mode)) return threshold ? FilterTwoBuffersThreshold : FilterTwoBuffers;
+    return threshold ? FilterOneBufferThreshold : FilterOneBuffer;
   endfunction
 
   // An operand as the Filter calculates with it: 1 << datasize bytes, extended to 32 bits
