@@ -387,8 +387,6 @@ package udma_tb_pkg;
         "SDIO RX_CFG/TX_CFG: CLR is bit 6 in the manual but bit 5 (PENDING) in the RTL";
     known_issue_text["UNMAPPED_HANG"] =
         "APB access to an unmapped uDMA slot never gets PREADY";
-    known_issue_text["FILTER_RX_READBACK"] =
-        "Filter RX_CH registers read back a single bit of the committed value";
     known_issue_text["EVENTS_UNDRIVEN"] =
         "events_o[127:36] has no driver in udma_subsystem";
   endfunction

@@ -119,7 +119,6 @@ class udma_reg_model;
     add("CAM.VSYNC_POLARITY", IdCam + 1, 7'h34, RegRw, 0, 32'h1);
 
     // The Filter is not in the manual. These values come from FILTER_reference.xlsx.
-    // The RX_CH registers read back wrongly in the RTL: see FILTER_RX_READBACK.
     for (int unsigned i = 0; i < 2; i++) begin
       n = $sformatf("FILTER.TX_CH%0d_", i);
       add({n, "ADD"}, IdFilter + 1, 7'(i * 'h14), RegCommit, 0, L2AddrMask);

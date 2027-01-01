@@ -247,11 +247,7 @@ class csr_test extends udma_test_base;
         r = env.model.regs[i];
         if (r.kind == RegCommit) begin
           env.read_reg(r.slot, r.offset, got);
-          if (r.name.substr(0, 11) == "FILTER.RX_CH") begin
-            check_known("FILTER_RX_READBACK", r.name, got, value[r.name] & r.rw_mask);
-          end else begin
-            check_eq({r.name, " after commit"}, got, value[r.name] & r.rw_mask);
-          end
+          check_eq({r.name, " after commit"}, got, value[r.name] & r.rw_mask);
         end
       end
       // Stop the Filter and return its registers to their reset values.

@@ -1,0 +1,42 @@
+# Copyright 2027 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The RX_CH registers read back only bit 1 of each field.
+--- a/rtl/udma/udma_filter/rtl/udma_filter_reg_if.sv
++++ b/rtl/udma/udma_filter/rtl/udma_filter_reg_if.sv
+@@ -510,18 +510,18 @@
+         `UDMA_FILTER_REG_TX_CH1_LEN2:
+             cfg_data_o[TRANS_SIZE-1:0] = r_commit_filter_tx_len2[1];
+         `UDMA_FILTER_REG_RX_CH_ADD:
+-            cfg_data_o[L2_AWIDTH_NOAL-1:0] = r_commit_filter_rx_start_addr;
++            cfg_data_o[L2_AWIDTH_NOAL-1:0] = r_commit_filter_rx_start_addr[1];
+         `UDMA_FILTER_REG_RX_CH_CFG:
+         begin
+-           cfg_data_o[1:0] = r_commit_filter_rx_datasize;
+-           cfg_data_o[9:8] = r_commit_filter_rx_mode;
++           cfg_data_o[1:0] = r_commit_filter_rx_datasize[1];
++           cfg_data_o[9:8] = r_commit_filter_rx_mode[1]    ;
+         end
+         `UDMA_FILTER_REG_RX_CH_LEN0:
+-            cfg_data_o[15:0] = r_commit_filter_rx_len0;
++            cfg_data_o[15:0] = r_commit_filter_rx_len0[1];
+         `UDMA_FILTER_REG_RX_CH_LEN1:
+-            cfg_data_o[15:0] = r_commit_filter_rx_len1;
++            cfg_data_o[15:0] = r_commit_filter_rx_len1[1];
+         `UDMA_FILTER_REG_RX_CH_LEN2:
+-            cfg_data_o[15:0] = r_commit_filter_rx_len2;
++            cfg_data_o[15:0] = r_commit_filter_rx_len2[1];
+         `UDMA_FILTER_REG_AU_CFG:
+         begin
+             cfg_data_o[0]     = r_commit_au_use_signed;
