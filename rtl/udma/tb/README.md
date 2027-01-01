@@ -110,7 +110,7 @@ The tests are in `rtl/udma/tests`:
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
 | `core_test` | Continuous mode on every UART, QSPI and I2C channel; `CLR` on the UART and QSPI RX channels and the UART TX channel; QSPI transfers whose size is not a multiple of `DATASIZE`; and unaligned QSPI command lists; see below |
-| `filter_test` | The uDMA Filter, from L2 to L2: every mode that does not accumulate, signed and unsigned, with all data sizes and alignments, and the `STATUS` flag; see below |
+| `filter_test` | The uDMA Filter, from L2 to L2: every mode that does not accumulate, signed and unsigned, with all data sizes and alignments; the threshold unit, with two operands; and the `STATUS` flag; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -188,6 +188,9 @@ The test also places QSPI command lists at each offset from a word boundary.
 `filter_test` runs the Filter on random data from one or two L2 buffers.
 It also runs an example of what software would use it for:
 it turns the readings of an ADC into millivolts.
+The threshold unit is tested in the modes with two operands:
+it writes 1 for each result above a threshold and 0 for the others, and can count the ones.
+The threshold is always one of the results, so that a result equal to it is tested too.
 What it leaves out is listed under [Limits](#limits).
 
 ### Random transfers
@@ -344,8 +347,11 @@ When an issue no longer occurs, the log says so and the entry should be removed.
   Verilator handles `1'bz` on simple tristate nets, such as the QSPI data lines.
   Its `--fourstate` option is still under development, and has no effect on simulation in 5.054.
 - SDIO and Camera have register checks only, with no data transfers.
-- These parts of the Filter are not tested: the modes that accumulate, bypass, the threshold unit,
+- These parts of the Filter are not tested: the modes that accumulate, bypass,
   address modes other than linear, and operands from a stream.
+  The threshold unit is not tested with only one operand, nor without writing its results to L2,
+  nor with a `COUNT` that equals the count left by the operation before,
+  and it counts only while L2 grants every request.
   The Filter runs only in `filter_test`, and never together with other transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`

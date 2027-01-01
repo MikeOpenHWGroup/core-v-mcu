@@ -13,7 +13,8 @@
 // Assisted-by: Anthropic Claude Opus 5.6
 //
 // The uDMA Filter, from L2 to L2: every mode that does not accumulate, signed and unsigned, with
-// every data size, and random lengths, alignments and L2 speeds. The scoreboard checks the results.
+// every data size, and random lengths, alignments and L2 speeds. Then the threshold unit, in the
+// modes with two operands. The scoreboard checks the results and the events.
 // Included by udma_tests_pkg.
 
 class filter_test extends udma_test_base;
@@ -31,6 +32,13 @@ class filter_test extends udma_test_base;
         for (int s = 0; s < 2; s++) begin
           operation(Modes[m], s[0], size, 0);
           operation(Modes[m], s[0], size, $urandom_range(31, 1));
+        end
+      end
+    end
+    for (int unsigned size = 0; size < 3; size++) begin
+      for (int s = 0; s < 2; s++) begin
+        for (int count_en = 0; count_en < 2; count_en++) begin
+          repeat (4) threshold(size, s[0], count_en[0]);
         end
       end
     end
@@ -74,6 +82,49 @@ class filter_test extends udma_test_base;
                                         use_signed, shift));
     env.filter_run(au, reg0, reg1, a, size, b, size_b, $urandom_range(2));
     check_status();
+  endtask
+
+  // One operation on random data that goes through the threshold unit, which compares 1 << size
+  // bytes of each result. The threshold is one of the results, so there is always one that equals
+  // it, and usually some above it.
+  task threshold(int unsigned size, bit use_signed, bit count_en);
+    filter_au_cfg_t    au;
+    filter_threshold_t th;
+    word_q_t           a, b;
+    logic [31:0]       reg0, reg1, result, got;
+    int unsigned       size_a, size_b, pick;
+    au            = '0;
+    do au.mode = filter_mode_e'($urandom_range(15));
+    while (!filter_uses_b(au.mode) || filter_accumulates(au.mode));
+    au.use_signed = use_signed;
+    au.shift      = 5'($urandom_range(8));
+    reg0          = $urandom;
+    reg1          = $urandom;
+    size_a        = $urandom_range(2);
+    size_b        = $urandom_range(2);
+    repeat ($urandom_range(40, 2)) begin
+      a.push_back($urandom);
+      b.push_back($urandom);
+    end
+    pick          = $urandom_range(a.size() - 1);
+    result        = filter_shift(filter_result(au.mode, filter_operand(a[pick], size_a, use_signed),
+                                               filter_operand(b[pick], size_b, use_signed),
+                                               reg0, reg1), au);
+    th.used       = 1'b1;
+    th.datasize   = 2'(size);
+    th.threshold  = filter_operand(result, size, use_signed);
+    th.count_en   = count_en;
+    // Not the count that the last operation left in BINCU_VAL: that raises the ACT event at once.
+    do th.count_goal = 20'($urandom_range(a.size(), 1));
+    while (32'(th.count_goal) == env.sb.filter_ones);
+    // Count at full speed only: the DUT can count a result twice if L2 makes it wait.
+    env.l2_vif.grant_percent = count_en ? 100 : $urandom_range(100, 20);
+    if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, threshold 0x%08h, size %0d",
+                                        au.mode.name(), use_signed, th.threshold, size));
+    env.filter_run(au, reg0, reg1, a, size_a, b, size_b, $urandom_range(2), th);
+    check_status();
+    env.read_reg(IdFilter + 1, FilterBincuVal, got);
+    check_eq("Filter BINCU_VAL after an operation", got, env.sb.filter_ones);
   endtask
 
   // STATUS bit 0 is set at the end of an operation, and writing 1 clears it.

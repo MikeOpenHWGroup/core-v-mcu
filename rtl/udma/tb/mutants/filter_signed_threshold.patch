@@ -1,0 +1,27 @@
+# Copyright 2027 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The threshold unit compares signed results as if they were unsigned.
+--- a/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
++++ b/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
+@@ -61,8 +61,7 @@
+ 	logic [TRANS_SIZE-1:0] r_counter;
+ 	logic [DATA_WIDTH-1:0] s_input_data;
+ 
+-  	assign s_th_event    = cfg_use_signed_i ? ($signed(s_input_data) > $signed(cfg_threshold_i))
+-  	                                        : (s_input_data > cfg_threshold_i);
++  	assign s_th_event    = (s_input_data > cfg_threshold_i);
+   	assign s_counter_of  = r_counter == cfg_counter_i;
+ 
+   	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of) : 1'b0;

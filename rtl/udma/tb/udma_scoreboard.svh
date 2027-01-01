@@ -242,6 +242,7 @@ class udma_scoreboard;
   udma_channel uart_rx [2], uart_tx [2], qspi_rx [2], qspi_tx [2], qspi_cmd [2];
   udma_channel i2c_rx [2], i2c_tx [2];
   udma_channel filter_a, filter_b, filter_out;
+  int unsigned filter_ones = 0;  // what BINCU_VAL must be after the last use of the threshold unit
 
   int unsigned expected_events [NumEvents];
   int unsigned actual_events [NumEvents];
@@ -468,6 +469,7 @@ class udma_scoreboard;
   function string event_name(int unsigned line);
     string kinds [3] = '{"UART", "QSPI", "I2C"};
     if (line == 4 * IdFilter) return $sformatf("Filter end-of-transfer event (line %0d)", line);
+    if (line == 4 * IdFilter + 1) return $sformatf("Filter ACT event (line %0d)", line);
     if (line >= 4 * IdSdio) return $sformatf("event on line %0d", line);
     return $sformatf("%s%0d event %s (line %0d)", kinds[line / 8], instance_of(line),
                      event_of(line).name(), line);
@@ -722,7 +724,7 @@ class udma_scoreboard;
     endcase
   endfunction
 
-  // The Filter starts: predict its L2 accesses, its results and its event. Only whole buffers of
+  // The Filter starts: predict its L2 accesses, its results and its events. Only whole buffers of
   // equal length are supported, in linear order, without the modes that accumulate.
   function void predict_filter();
     filter_au_cfg_t au;
@@ -730,6 +732,7 @@ class udma_scoreboard;
     int unsigned    count, size_a, size_b, size_out;
     l2_addr_t       addr_a, addr_b, addr_out;
     bit             two;
+    filter_threshold_t th;
     au       = get_shadow(IdFilter + 1, FilterAuCfg);
     reg0     = get_shadow(IdFilter + 1, FilterAuReg0);
     reg1     = get_shadow(IdFilter + 1, FilterAuReg1);
@@ -741,21 +744,26 @@ class udma_scoreboard;
     addr_a   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh0));
     addr_b   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh1));
     addr_out = l2_addr_t'(get_shadow(IdFilter + 1, FilterRxCh));
+    th       = filter_threshold();
     if (filter_a.busy() || filter_b.busy() || filter_out.busy() || au.bypass ||
         filter_accumulates(au.mode) || filter_count(FilterRxCh) != count ||
         (two && filter_count(FilterTxCh1) != count) ||
-        get_shadow(IdFilter + 1, FilterFilt) != (two ? FilterTwoBuffers : FilterOneBuffer)) begin
+        (th.used ? !two || (th.count_en && th.count_goal == 0) :
+         get_shadow(IdFilter + 1, FilterFilt) != (two ? FilterTwoBuffers : FilterOneBuffer))) begin
       tb_error("Filter: the scoreboard cannot predict this operation");
       return;
     end
+    if (th.used) filter_ones = 0;
     for (int unsigned i = 0; i < count; i++) begin
       a = filter_operand(read_beat(addr_a + l2_addr_t'(i << size_a), size_a), size_a,
                          au.use_signed);
       b = filter_operand(read_beat(addr_b + l2_addr_t'(i << size_b), size_b), size_b,
                          au.use_signed);
-      result = filter_result(au.mode, a, b, reg0, reg1);
-      if (au.use_signed) result = 32'($signed(result) >>> au.shift);
-      else               result = result >> au.shift;
+      result = filter_shift(filter_result(au.mode, a, b, reg0, reg1), au);
+      if (th.used) begin
+        result = 32'(filter_above(result, th, au.use_signed));
+        if (th.count_en) filter_ones += result;
+      end
       for (int unsigned k = 0; k < (1 << size_out); k++) begin
         filter_out.rx_expected.push_back(result[8*k +: 8]);
       end
@@ -764,7 +772,22 @@ class udma_scoreboard;
     if (two) filter_b.start(addr_b, count << size_b, 1 << size_b);
     filter_out.start(addr_out, count << size_out, 1 << size_out);
     expected_events[filter_out.event_id]++;
+    if (th.used) begin
+      if (th.count_en && filter_ones >= 32'(th.count_goal)) expected_events[4*IdFilter+1]++;
+      cov.filter_threshold(th, au.use_signed, filter_ones);
+    end
     cov.filter(au, two, size_a, size_b, size_out, count, addr_a[1:0], addr_out[1:0]);
+  endfunction
+
+  // The settings of the threshold unit
+  function filter_threshold_t filter_threshold();
+    logic [31:0] cnt;
+    cnt = get_shadow(IdFilter + 1, FilterBincuCnt);
+    filter_threshold.used       = get_shadow(IdFilter + 1, FilterFilt) == FilterTwoBuffersThreshold;
+    filter_threshold.threshold  = get_shadow(IdFilter + 1, FilterBincuTh);
+    filter_threshold.datasize   = 2'(get_shadow(IdFilter + 1, FilterBincuSetup));
+    filter_threshold.count_en   = cnt[31];
+    filter_threshold.count_goal = cnt[19:0];
   endfunction
 
   // Elements in a buffer of the Filter: LEN0 is that minus one. base is the channel's ADD register.

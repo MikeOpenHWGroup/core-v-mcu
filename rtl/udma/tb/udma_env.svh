@@ -614,9 +614,11 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // Put operands into L2, run one operation on them, and wait until all results are in L2, which
   // can be after the event. Each data size is 0, 1 or 2, for 1, 2 or 4 bytes. b is used only by the
-  // modes with a second operand, and must then be as long as a.
+  // modes with a second operand, and must then be as long as a. Only those modes can use the
+  // threshold unit.
   task filter_run(filter_au_cfg_t au, logic [31:0] reg0, logic [31:0] reg1, word_q_t a,
-                  int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out);
+                  int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out,
+                  filter_threshold_t th = '0);
     int unsigned out_bytes;
     out_bytes = a.size() << size_out;
     filter_buffer(FilterTxCh0, store(pack(a, size_a), $urandom_range(3)), size_a, a.size());
@@ -627,7 +629,12 @@ class udma_env;
     write_reg(IdFilter + 1, FilterAuCfg, au);
     write_reg(IdFilter + 1, FilterAuReg0, reg0);
     write_reg(IdFilter + 1, FilterAuReg1, reg1);
-    write_reg(IdFilter + 1, FilterFilt,
+    if (th.used) begin
+      write_reg(IdFilter + 1, FilterBincuTh, th.threshold);
+      write_reg(IdFilter + 1, FilterBincuCnt, {th.count_en, 11'h0, th.count_goal});
+      write_reg(IdFilter + 1, FilterBincuSetup, 32'(th.datasize));
+    end
+    write_reg(IdFilter + 1, FilterFilt, th.used ? FilterTwoBuffersThreshold :
               filter_uses_b(au.mode) ? FilterTwoBuffers : FilterOneBuffer);
     write_reg(IdFilter + 1, FilterCmd, 32'h1);
     wait_cycles(1);

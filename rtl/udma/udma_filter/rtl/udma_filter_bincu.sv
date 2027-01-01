@@ -61,7 +61,8 @@ module udma_filter_bincu
 	logic [TRANS_SIZE-1:0] r_counter;
 	logic [DATA_WIDTH-1:0] s_input_data;
 
-  	assign s_th_event    = (s_input_data > cfg_threshold_i);
+  	assign s_th_event    = cfg_use_signed_i ? ($signed(s_input_data) > $signed(cfg_threshold_i))
+  	                                        : (s_input_data > cfg_threshold_i);
   	assign s_counter_of  = r_counter == cfg_counter_i;
 
   	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of) : 1'b0;

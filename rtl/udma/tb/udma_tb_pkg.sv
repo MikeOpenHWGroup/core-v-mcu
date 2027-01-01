@@ -136,6 +136,10 @@ package udma_tb_pkg;
   localparam logic [6:0] FilterAuCfg = 7'h3C;
   localparam logic [6:0] FilterAuReg0 = 7'h40;
   localparam logic [6:0] FilterAuReg1 = 7'h44;
+  localparam logic [6:0] FilterBincuTh = 7'h48;
+  localparam logic [6:0] FilterBincuCnt = 7'h4C;
+  localparam logic [6:0] FilterBincuSetup = 7'h50;
+  localparam logic [6:0] FilterBincuVal = 7'h54;
   localparam logic [6:0] FilterFilt = 7'h58;
   localparam logic [6:0] FilterCmd = 7'h5C;
   localparam logic [6:0] FilterStatus = 7'h60;
@@ -300,9 +304,21 @@ package udma_tb_pkg;
     logic         use_signed;
   } filter_au_cfg_t;
 
-  // FILT: where the operands come from. The other values use streams, which the SoC does not have.
+  // FILT: where the operands come from, and whether the results go through the threshold unit.
+  // The values not listed are not tested, or use streams, which the SoC does not have.
   localparam logic [31:0] FilterTwoBuffers = 32'd0;
   localparam logic [31:0] FilterOneBuffer = 32'd2;
+  localparam logic [31:0] FilterTwoBuffersThreshold = 32'd8;
+
+  // The threshold unit replaces each result by 1 if it is above the threshold, or else by 0.
+  // It can also count the ones, and raise the ACT event when there are count_goal of them.
+  typedef struct packed {
+    logic        used;
+    logic [31:0] threshold;
+    logic [1:0]  datasize;    // compare the low 1, 2 or 4 bytes of each result
+    logic        count_en;
+    logic [19:0] count_goal;  // not 0
+  } filter_threshold_t;
 
   function automatic bit filter_accumulates(filter_mode_e mode);
     return mode inside {FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
@@ -342,6 +358,20 @@ package udma_tb_pkg;
       FiltAplusReg0:      return a + reg0;
       default:            return '0;
     endcase
+  endfunction
+
+  // SHIFT moves a result right, and fills it with copies of the sign, or zeros if it is unsigned.
+  function automatic logic [31:0] filter_shift(logic [31:0] result, filter_au_cfg_t au);
+    if (au.use_signed) return 32'($signed(result) >>> au.shift);
+    return result >> au.shift;
+  endfunction
+
+  // Whether the threshold unit sees a shifted result as above the threshold
+  function automatic bit filter_above(logic [31:0] result, filter_threshold_t th, bit use_signed);
+    logic [31:0] value;
+    value = filter_operand(result, 32'(th.datasize), use_signed);
+    if (use_signed) return $signed(value) > $signed(th.threshold);
+    return value > th.threshold;
   endfunction
 
   // --------------------------------------------------------------------------------------------

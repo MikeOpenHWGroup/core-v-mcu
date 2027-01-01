@@ -383,6 +383,19 @@ class udma_coverage;
     x_size_signed: cross cp_size, cp_signed;
   endgroup
 
+  // One sample for each operation that uses the threshold unit
+  covergroup cg_filter_threshold with function sample(filter_threshold_t th, bit use_signed,
+                                                      int unsigned ones);
+    cp_size: coverpoint th.datasize {
+      bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};
+    }
+    cp_signed: coverpoint use_signed {bins is_unsigned = {0}; bins is_signed = {1};}
+    cp_count: coverpoint {th.count_en, ones >= 32'(th.count_goal)} {
+      bins off = {2'b00, 2'b01}; bins goal_missed = {2'b10}; bins goal_reached = {2'b11};
+    }
+    x_size_signed: cross cp_size, cp_signed;
+  endgroup
+
   local bit          i2c_has_repeat [2] = '{1'b0, 1'b0};  // the last command was a repeat
   local bit          i2c_is_address [2] = '{1'b0, 1'b0};  // the next byte written is an address
   local int unsigned i2c_operand_no [2] = '{0, 0};
@@ -426,6 +439,7 @@ class udma_coverage;
     cg_i2c_arbitration = new();
     cg_filter        = new();
     cg_filter_b      = new();
+    cg_filter_threshold = new();
   endfunction
 
   function void transfer(channel_e channel, int i, l2_addr_t addr, int unsigned size,
@@ -443,6 +457,10 @@ class udma_coverage;
                        logic [1:0] align_a, logic [1:0] align_out);
     cg_filter.sample(au, size_a, size_out, count, align_a, align_out);
     if (two_operands) cg_filter_b.sample(size_b, au.use_signed);
+  endfunction
+
+  function void filter_threshold(filter_threshold_t th, bit use_signed, int unsigned ones);
+    cg_filter_threshold.sample(th, use_signed, ones);
   endfunction
 
   function void spi_command(int i, logic [31:0] cmd);

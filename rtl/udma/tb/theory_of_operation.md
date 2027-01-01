@@ -281,6 +281,9 @@ See [The plan and the SPI interface](#the-plan-and-the-spi-interface).
 - The Filter's three channels have no events of their own.
   The scoreboard expects one event for the whole operation.
   It can come before the last results are in L2, so `filter_run` waits for the results.
+- If the threshold unit is used, the scoreboard expects its ones and zeros in L2,
+  and the ACT event if the count reaches `COUNT`.
+  It keeps the count in `filter_ones`, for the test to compare with `BINCU_VAL`.
 - The scoreboard reports an error if a test uses a setting that it cannot predict.
 
 ### Continuous mode
