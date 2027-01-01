@@ -369,7 +369,9 @@ The default byte enable mask is 0x0.
 
 **RX Event**
 
-After pushing the last byte RX FIFO, uDMA UART raises an event to notify uDMA peripheral that all requested bytes has been transferred.
+The uDMA core raises the event of an RX channel
+when it has accepted the last data of the buffer from the peripheral.
+The data may not be in L2 memory yet: see :ref:`udma_event_detection`.
 
 TX Channels (Read from L2 Memory)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -646,6 +648,8 @@ Clock
 
 Software can enable/disable the peripheral clock of uDMA peripherals by setting an appropriate bit of the PERIPH_CLK_ENABLE register of the uDMA core.
 
+.. _udma_event_detection:
+
 Event Detection
 ^^^^^^^^^^^^^^^^
 - Configure APB event controller to generate software events. APB event controller will pass the event ID to uDMA core.
@@ -656,6 +660,17 @@ Event Detection
   an event with ID 0 (the RX channel event of uDMA UART 0) asserts all four event outputs.
 - uDMA core compares the value recived from APB event controller with the value present in UDMA_CFG_EVT register.
 - If the values are equal it generates an event to uDMA peripherals.
+
+.. note::
+   The event of a TX channel means that the whole buffer has been read from L2 memory,
+   not that the peripheral has sent it.
+   The peripheral can still hold the last part of the buffer.
+
+.. note::
+   The event of an RX channel means that the uDMA core has accepted the whole buffer
+   from the peripheral, not that all of it is in L2 memory.
+   The last part of the buffer can reach L2 memory after the event,
+   so software that reads it immediately can get old data.
 
 .. _udma_l2_buffers:
 
@@ -695,11 +710,6 @@ and before the next one.
 The new values apply to the buffer that starts at that next event.
 For example, the values written after the first event are used for the third buffer,
 because the second buffer has already been loaded.
-
-.. note::
-   The event of a TX channel means that the whole buffer has been read from L2 memory,
-   not that the peripheral has sent it.
-   The peripheral can still hold the last part of the buffer.
 
 To stop, write CONTINUOUS = 0 and EN = 0 to the CFG CSR.
 If the CSR has a DATASIZE field, write the same value to it as before.
