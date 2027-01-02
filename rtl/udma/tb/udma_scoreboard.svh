@@ -724,30 +724,34 @@ class udma_scoreboard;
     endcase
   endfunction
 
-  // The Filter starts: predict its L2 accesses, its results and its events. Only whole buffers of
-  // equal length are supported, in linear order, without the modes that accumulate.
+  // The Filter starts: predict its L2 accesses, its results and its events. The operands must
+  // have equally many windows, of equal length, and the results must be in linear order.
   function void predict_filter();
     filter_au_cfg_t au;
-    logic [31:0]    reg0, reg1, a, b, result;
-    int unsigned    count, size_a, size_b, size_out, last_ones;
+    logic [31:0]    reg0, reg1, a, b, result, sum;
+    int unsigned    length, windows, results, size_a, size_b, size_out, last_ones;
     l2_addr_t       addr_a, addr_b, addr_out;
-    bit             two;
+    bit             two, accumulates;
     filter_threshold_t th;
     au       = get_shadow(IdFilter + 1, FilterAuCfg);
     reg0     = get_shadow(IdFilter + 1, FilterAuReg0);
     reg1     = get_shadow(IdFilter + 1, FilterAuReg1);
     two      = filter_uses_b(au.mode);
-    count    = filter_count(FilterTxCh0);
+    accumulates = filter_accumulates(au.mode);
+    length   = filter_length(FilterTxCh0);
+    windows  = filter_windows(FilterTxCh0);
+    results  = accumulates ? windows : windows * length;
     size_a   = filter_datasize(FilterTxCh0);
     size_b   = filter_datasize(FilterTxCh1);
     size_out = filter_datasize(FilterRxCh);
-    addr_a   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh0));
-    addr_b   = l2_addr_t'(get_shadow(IdFilter + 1, FilterTxCh1));
     addr_out = l2_addr_t'(get_shadow(IdFilter + 1, FilterRxCh));
     th       = filter_threshold();
     if (filter_a.busy() || filter_b.busy() || filter_out.busy() || au.bypass ||
-        filter_accumulates(au.mode) || filter_count(FilterRxCh) != count ||
-        (two && filter_count(FilterTxCh1) != count) ||
+        filter_address(FilterTxCh0) == Filter2D || filter_address(FilterRxCh) != FilterLinear ||
+        filter_length(FilterRxCh) != results ||
+        (two && (filter_address(FilterTxCh1) == Filter2D ||
+                 filter_length(FilterTxCh1) != length ||
+                 filter_windows(FilterTxCh1) != windows)) ||
         (th.used && th.count_en && th.count_goal == 0) ||
         get_shadow(IdFilter + 1, FilterFilt) != filter_connection(au.mode, th.used)) begin
       tb_error("Filter: the scoreboard cannot predict this operation");
@@ -755,29 +759,45 @@ class udma_scoreboard;
     end
     last_ones = filter_ones;
     if (th.used) filter_ones = 0;
-    for (int unsigned i = 0; i < count; i++) begin
-      a = filter_operand(read_beat(addr_a + l2_addr_t'(i << size_a), size_a), size_a,
-                         au.use_signed);
-      b = filter_operand(read_beat(addr_b + l2_addr_t'(i << size_b), size_b), size_b,
-                         au.use_signed);
-      result = filter_shift(filter_result(au.mode, a, b, reg0, reg1), au);
-      if (th.used) begin
-        result = 32'(filter_above(result, th, au.use_signed));
-        if (th.count_en) filter_ones += result;
+    for (int unsigned w = 0; w < windows; w++) begin
+      addr_a = filter_window_addr(FilterTxCh0, w);
+      addr_b = filter_window_addr(FilterTxCh1, w);
+      sum    = '0;
+      for (int unsigned i = 0; i < length; i++) begin
+        a = filter_operand(read_beat(addr_a + l2_addr_t'(i << size_a), size_a), size_a,
+                           au.use_signed);
+        b = filter_operand(read_beat(addr_b + l2_addr_t'(i << size_b), size_b), size_b,
+                           au.use_signed);
+        result = filter_result(au.mode, a, b, reg0, reg1);
+        sum   += result;
+        if (accumulates) begin
+          if (i != length - 1) continue;
+          result = sum;
+        end
+        result = filter_shift(result, au);
+        if (th.used) begin
+          result = 32'(filter_above(result, th, au.use_signed));
+          if (th.count_en) filter_ones += result;
+        end
+        for (int unsigned k = 0; k < (1 << size_out); k++) begin
+          filter_out.rx_expected.push_back(result[8*k +: 8]);
+        end
       end
-      for (int unsigned k = 0; k < (1 << size_out); k++) begin
-        filter_out.rx_expected.push_back(result[8*k +: 8]);
-      end
+      filter_a.start(addr_a, length << size_a, 1 << size_a);
+      if (two) filter_b.start(addr_b, length << size_b, 1 << size_b);
     end
-    filter_a.start(addr_a, count << size_a, 1 << size_a);
-    if (two) filter_b.start(addr_b, count << size_b, 1 << size_b);
-    filter_out.start(addr_out, count << size_out, 1 << size_out);
+    filter_out.start(addr_out, results << size_out, 1 << size_out);
     expected_events[filter_out.event_id]++;
     if (th.used) begin
       if (th.count_en && filter_ones >= 32'(th.count_goal)) expected_events[4*IdFilter+1]++;
       cov.filter_threshold(th, two, au.use_signed, filter_ones, last_ones);
     end
-    cov.filter(au, two, size_a, size_b, size_out, count, addr_a[1:0], addr_out[1:0]);
+    addr_a = filter_window_addr(FilterTxCh0, 0);
+    cov.filter(au, two, size_a, size_b, size_out, windows * length, addr_a[1:0], addr_out[1:0]);
+    if (accumulates || filter_address(FilterTxCh0) != FilterLinear) begin
+      cov.filter_windows(accumulates, two, filter_address(FilterTxCh0),
+                         filter_address(FilterTxCh1), length, windows);
+    end
   endfunction
 
   // The settings of the threshold unit
@@ -793,17 +813,35 @@ class udma_scoreboard;
     filter_threshold.count_goal = cnt[19:0];
   endfunction
 
-  // Elements in a buffer of the Filter: LEN0 is that minus one. base is the channel's ADD register.
-  function int unsigned filter_count(logic [6:0] base);
+  // The settings of one channel of the Filter. base is the offset of its ADD register.
+  // Elements in a window, or in the whole buffer if it is linear: LEN0 is that minus one.
+  function int unsigned filter_length(logic [6:0] base);
     return get_shadow(IdFilter + 1, base + 7'h8) + 1;
   endfunction
 
-  // 0, 1 or 2 for elements of 1, 2 or 4 bytes. MODE, in bits 9:8, must be 0: linear.
-  function int unsigned filter_datasize(logic [6:0] base);
+  // LEN1 is the number of windows minus one.
+  function int unsigned filter_windows(logic [6:0] base);
+    if (filter_address(base) == FilterLinear) return 1;
+    return get_shadow(IdFilter + 1, base + 7'hC) + 1;
+  endfunction
+
+  function filter_address_e filter_address(logic [6:0] base);
     logic [31:0] cfg;
     cfg = get_shadow(IdFilter + 1, base + 7'h4);
-    if (cfg[9:8] != 0) tb_error("Filter: the scoreboard supports linear buffers only");
-    return 32'(cfg[1:0]);
+    return filter_address_e'(cfg[9:8]);
+  endfunction
+
+  // 0, 1 or 2 for elements of 1, 2 or 4 bytes
+  function int unsigned filter_datasize(logic [6:0] base);
+    return get_shadow(IdFilter + 1, base + 7'h4) & 32'h3;
+  endfunction
+
+  // Where a window starts
+  function l2_addr_t filter_window_addr(logic [6:0] base, int unsigned window);
+    l2_addr_t addr;
+    addr = l2_addr_t'(get_shadow(IdFilter + 1, base));
+    if (filter_address(base) != FilterSliding) return addr;
+    return addr + l2_addr_t'(window << filter_datasize(base));
   endfunction
 
   // 1 << datasize bytes from L2

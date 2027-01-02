@@ -355,13 +355,10 @@ class udma_coverage;
   // ------------------------------------------------------------------------------------------
   // Filter
   // ------------------------------------------------------------------------------------------
-  // The modes that accumulate have no bins, because the scoreboard cannot predict them yet.
   covergroup cg_filter with function sample(filter_au_cfg_t au, int unsigned size_a,
                                             int unsigned size_out, int unsigned count,
                                             logic [1:0] align_a, logic [1:0] align_out);
-    cp_mode: coverpoint au.mode {
-      ignore_bins accumulate = {FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
-    }
+    cp_mode: coverpoint au.mode;
     cp_signed: coverpoint au.use_signed {bins is_unsigned = {0}; bins is_signed = {1};}
     cp_shift: coverpoint au.shift {bins none = {0}; bins to_31 = {[1:31]};}
     cp_size_a: coverpoint size_a {bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};}
@@ -381,6 +378,19 @@ class udma_coverage;
     cp_size: coverpoint size_b {bins bytes_1 = {0}; bins bytes_2 = {1}; bins bytes_4 = {2};}
     cp_signed: coverpoint use_signed {bins is_unsigned = {0}; bins is_signed = {1};}
     x_size_signed: cross cp_size, cp_signed;
+  endgroup
+
+  // One sample for each operation that accumulates, or reads its operands in windows
+  covergroup cg_filter_windows with function sample(bit accumulates, bit two_operands,
+                                                    filter_address_e address_a,
+                                                    filter_address_e address_b,
+                                                    int unsigned length, int unsigned windows);
+    cp_accumulates: coverpoint accumulates {bins no = {0}; bins yes = {1};}
+    cp_address_a: coverpoint address_a {ignore_bins not_tested = {Filter2D};}
+    cp_address_b: coverpoint address_b iff (two_operands) {ignore_bins not_tested = {Filter2D};}
+    cp_length: coverpoint length {bins short_window[] = {[1:3]}; bins longer = {[4:$]};}
+    cp_windows: coverpoint windows {bins one = {1}; bins more = {[2:$]};}
+    x_address_length: cross cp_address_a, cp_length;
   endgroup
 
   // One sample for each operation that uses the threshold unit
@@ -446,6 +456,7 @@ class udma_coverage;
     cg_i2c_arbitration = new();
     cg_filter        = new();
     cg_filter_b      = new();
+    cg_filter_windows = new();
     cg_filter_threshold = new();
   endfunction
 
@@ -464,6 +475,12 @@ class udma_coverage;
                        logic [1:0] align_a, logic [1:0] align_out);
     cg_filter.sample(au, size_a, size_out, count, align_a, align_out);
     if (two_operands) cg_filter_b.sample(size_b, au.use_signed);
+  endfunction
+
+  function void filter_windows(bit accumulates, bit two_operands, filter_address_e address_a,
+                               filter_address_e address_b, int unsigned length,
+                               int unsigned windows);
+    cg_filter_windows.sample(accumulates, two_operands, address_a, address_b, length, windows);
   endfunction
 
   function void filter_threshold(filter_threshold_t th, bit two_operands, bit use_signed,

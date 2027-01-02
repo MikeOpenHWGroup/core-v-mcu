@@ -278,6 +278,7 @@ See [The plan and the SPI interface](#the-plan-and-the-spi-interface).
 
 - When software starts the Filter, the scoreboard reads the operands from L2
   and calculates the results, which must then be written to L2.
+  It expects the operands to be read window by window, as one L2 transfer for each window.
 - The Filter's three channels have no events of their own.
   The scoreboard expects one event for the whole operation.
   It can come before the last results are in L2, so `filter_run` waits for the results.

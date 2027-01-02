@@ -1,3 +1,4 @@
+// Copyright 2027 Eclipse Foundation
 // Copyright 2018 ETH Zurich and University of Bologna.
 // Copyright and related rights are licensed under the Solderpad Hardware
 // License, Version 0.51 (the "License"); you may not use this file except in
@@ -50,13 +51,15 @@ module io_tx_fifo_mark
     logic [LOG_BUFFER_DEPTH:0]      s_elements;    // number of elements in the buffer
     logic [LOG_BUFFER_DEPTH:0]      s_free_ele;    // number of free elements in the buffer
     logic [LOG_BUFFER_DEPTH:0]      r_inflight; 
-    logic [LOG_BUFFER_DEPTH:0]      r_mark_sof_cnt; 
-    logic [LOG_BUFFER_DEPTH:0]      r_mark_eof_cnt; 
+    logic [BUFFER_DEPTH-1:0]        r_sof;         // marks of the requests in flight, oldest first
+    logic [BUFFER_DEPTH-1:0]        r_eof;
+    logic [BUFFER_DEPTH-1:0]        s_sof;
+    logic [BUFFER_DEPTH-1:0]        s_eof;
+    logic                           s_push;        // a request is granted
+    logic                           s_pop;         // the data of the oldest request arrives
     logic                           s_stop_req;  
     logic                           s_mark_sof_evt;
     logic                           s_mark_eof_evt;
-    logic                           s_mark_sof_dec;
-    logic                           s_mark_eof_dec;
     logic                           s_mark; 
     logic                           r_issof;
 
@@ -93,10 +96,26 @@ module io_tx_fifo_mark
     assign s_free_ele = BUFFER_DEPTH - s_elements;
     assign s_stop_req = (s_free_ele == r_inflight);
 
-    assign s_mark_sof_dec = (r_mark_sof_cnt != 0);
-    assign s_mark_sof_evt = (r_mark_sof_cnt == 1) & (valid_i & ready_o);
-    assign s_mark_eof_dec = (r_mark_eof_cnt != 0);
-    assign s_mark_eof_evt = (r_mark_eof_cnt == 1) & (valid_i & ready_o);
+    assign s_push = req_o & gnt_i;
+    assign s_pop  = valid_i & ready_o;
+
+    assign s_mark_sof_evt = r_sof[0] & s_pop;
+    assign s_mark_eof_evt = r_eof[0] & s_pop;
+
+    // More than one mark can be in flight, so each request keeps its own.
+    always_comb
+    begin: marks
+        s_sof = s_pop ? (r_sof >> 1) : r_sof;
+        s_eof = s_pop ? (r_eof >> 1) : r_eof;
+        for (int unsigned i = 0; i < BUFFER_DEPTH; i++)
+        begin
+            if (s_push && (i + 32'(s_pop) == 32'(r_inflight)))
+            begin
+                s_sof[i] = sof_i;
+                s_eof[i] = eof_i;
+            end
+        end
+    end
 
     assign req_o = ready_o & ~s_stop_req;
 
@@ -105,34 +124,13 @@ module io_tx_fifo_mark
         if (rstn_i == 1'b0)
         begin
             r_inflight <= 0;
-            r_mark_sof_cnt  <= 0;
-            r_mark_eof_cnt  <= 0;
+            r_sof      <= '0;
+            r_eof      <= '0;
         end
         else
         begin
-            if(sof_i)
-            begin
-                if ((req_o && gnt_i) && (~valid_i || ~ready_o))
-                    r_mark_sof_cnt <= r_inflight + 1;
-                else
-                    r_mark_sof_cnt <= r_inflight;
-            end
-            else if (s_mark_sof_dec && (valid_i && ready_o))
-            begin
-                r_mark_sof_cnt <= r_mark_sof_cnt - 1;
-            end
-
-            if(eof_i)
-            begin
-                if ((req_o && gnt_i) && (~valid_i || ~ready_o))
-                    r_mark_eof_cnt <= r_inflight + 1;
-                else
-                    r_mark_eof_cnt <= r_inflight;
-            end
-            else if (s_mark_eof_dec && (valid_i && ready_o))
-            begin
-                r_mark_eof_cnt <= r_mark_eof_cnt - 1;
-            end
+            r_sof <= s_sof;
+            r_eof <= s_eof;
 
             if(req_o && gnt_i)
             begin

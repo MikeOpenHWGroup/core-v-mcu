@@ -38,8 +38,7 @@
 # An entry whose code has changed or is covered now is reported as out of date.
 #
 # Code that needs more tests has no reason here: SDIO and Camera, which have register tests only, and
-# the Filter, which is only partly tested. That includes io_tx_fifo_mark.sv, which only the Filter
-# uses.
+# the Filter, which is only partly tested.
 
 file: rtl/udma/udma_core/rtl/common/udma_ctrl.sv
 

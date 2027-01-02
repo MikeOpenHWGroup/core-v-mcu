@@ -12,9 +12,10 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
 // Assisted-by: Anthropic Claude Opus 5.6
 //
-// The uDMA Filter, from L2 to L2: every mode that does not accumulate, signed and unsigned, with
-// every data size, and random lengths, alignments and L2 speeds. Then the threshold unit, with
-// one and two operands. The scoreboard checks the results and the events.
+// The uDMA Filter, from L2 to L2: every mode, signed and unsigned, with every data size, and random
+// lengths, alignments and L2 speeds. The operands are also read in sliding and circular windows.
+// Then the threshold unit, with one and two operands. The scoreboard checks the results and the
+// events.
 // Included by udma_tests_pkg.
 
 class filter_test extends udma_test_base;
@@ -22,6 +23,7 @@ class filter_test extends udma_test_base;
     FiltAxB, FiltAxBplusReg0, FiltAxA, FiltAxAplusB, FiltAxAminusB, FiltAxAplusReg0, FiltAxReg1,
     FiltAxReg1plusB, FiltAxReg1minusB, FiltAxReg1plusReg0, FiltAplusB, FiltAminusB, FiltAplusReg0
   };
+  localparam filter_mode_e Accumulating [3] = '{FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
 
   task run();
     env.enable_clocks();
@@ -34,6 +36,22 @@ class filter_test extends udma_test_base;
           operation(Modes[m], s[0], size, $urandom_range(31, 1));
         end
       end
+    end
+    foreach (Accumulating[m]) begin
+      for (int s = 0; s < 2; s++) begin
+        for (int unsigned length = 1; length < 5; length++) begin
+          windows(Accumulating[m], s[0], FilterLinear, length);
+          windows(Accumulating[m], s[0], FilterSliding, length);
+          windows(Accumulating[m], s[0], FilterCircular, length);
+        end
+        windows(Accumulating[m], s[0], FilterLinear, $urandom_range(40, 5));
+        windows(Accumulating[m], s[0], FilterSliding, $urandom_range(20, 5));
+        windows(Accumulating[m], s[0], FilterCircular, $urandom_range(20, 5));
+      end
+    end
+    repeat (4) begin
+      windows(Modes[$urandom_range(12)], 1'b0, FilterSliding, $urandom_range(6, 1));
+      windows(Modes[$urandom_range(12)], 1'b1, FilterCircular, $urandom_range(6, 1));
     end
     for (int unsigned size = 0; size < 3; size++) begin
       for (int s = 0; s < 2; s++) begin
@@ -84,6 +102,38 @@ class filter_test extends udma_test_base;
     if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, shift %0d", mode.name(),
                                         use_signed, shift));
     env.filter_run(au, reg0, reg1, a, size, b, size_b, $urandom_range(2));
+    check_status();
+  endtask
+
+  // One operation on random data that is read in windows, or in one pass if address is linear.
+  // Operand A has the given address mode. Together with a circular operand B, which repeats the
+  // same coefficients for each window, sliding windows make a FIR filter.
+  task windows(filter_mode_e mode, bit use_signed, filter_address_e address, int unsigned length);
+    filter_au_cfg_t  au;
+    filter_windows_t win;
+    word_q_t         a, b;
+    au            = '0;
+    au.mode       = mode;
+    au.use_signed = use_signed;
+    au.shift      = ($urandom_range(1) == 0) ? 5'd0 : 5'($urandom_range(31, 1));
+    win.address_a = address;
+    win.address_b = address;
+    if (address != FilterLinear && $urandom_range(1) == 1) begin
+      win.address_b = (address == FilterSliding) ? FilterCircular : FilterSliding;
+    end
+    win.length    = 16'(length);
+    win.count     = (address == FilterLinear) ? 16'd1 : 16'($urandom_range(8, 1));
+    // Enough elements for sliding windows; circular ones use only the first of them.
+    repeat (length + 32'(win.count) - 1) begin
+      a.push_back($urandom);
+      b.push_back($urandom);
+    end
+    env.l2_vif.grant_percent = ($urandom_range(2) == 0) ? 100 : $urandom_range(100, 20);
+    if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, %0d windows of %0d, %s",
+                                        mode.name(), use_signed, win.count, length,
+                                        address.name()));
+    env.filter_run(au, $urandom, $urandom, a, $urandom_range(2), b, $urandom_range(2),
+                   $urandom_range(2), '0, win);
     check_status();
   endtask
 

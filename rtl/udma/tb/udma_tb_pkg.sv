@@ -321,6 +321,21 @@ package udma_tb_pkg;
     logic [19:0] count_goal;  // not 0
   } filter_threshold_t;
 
+  // CFG.MODE of an operand of the Filter: the order in which it is read from L2
+  typedef enum logic [1:0] {
+    FilterLinear = 2'd0, FilterSliding = 2'd1, FilterCircular = 2'd2, Filter2D = 2'd3
+  } filter_address_e;
+
+  // The Filter reads its operands in count windows of length elements. A sliding window starts one
+  // element after the previous one, and a circular window reads the same elements again. A linear
+  // operand is a single window. The modes that accumulate give one result for each window.
+  typedef struct packed {
+    filter_address_e address_a;
+    filter_address_e address_b;  // linear only if address_a is linear too
+    logic [15:0]     length;
+    logic [15:0]     count;
+  } filter_windows_t;
+
   function automatic bit filter_accumulates(filter_mode_e mode);
     return mode inside {FiltAccAxB, FiltAccAxA, FiltAccAxReg1};
   endfunction
@@ -346,17 +361,17 @@ package udma_tb_pkg;
     endcase
   endfunction
 
-  // The result before the shift. Not for the modes that accumulate.
+  // The result before the shift. The modes that accumulate add these up over a window.
   function automatic logic [31:0] filter_result(filter_mode_e mode, logic [31:0] a, logic [31:0] b,
                                                 logic [31:0] reg0, logic [31:0] reg1);
     case (mode)
-      FiltAxB:            return a * b;
+      FiltAxB, FiltAccAxB: return a * b;
       FiltAxBplusReg0:    return a * b + reg0;
-      FiltAxA:            return a * a;
+      FiltAxA, FiltAccAxA: return a * a;
       FiltAxAplusB:       return a * a + b;
       FiltAxAminusB:      return a * a - b;
       FiltAxAplusReg0:    return a * a + reg0;
-      FiltAxReg1:         return a * reg1;
+      FiltAxReg1, FiltAccAxReg1: return a * reg1;
       FiltAxReg1plusB:    return a * reg1 + b;
       FiltAxReg1minusB:   return a * reg1 - b;
       FiltAxReg1plusReg0: return a * reg1 + reg0;

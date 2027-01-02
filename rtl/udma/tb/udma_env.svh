@@ -614,17 +614,22 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // Put operands into L2, run one operation on them, and wait until all results are in L2, which
   // can be after the event. Each data size is 0, 1 or 2, for 1, 2 or 4 bytes. b is used only by the
-  // modes with a second operand, and must then be as long as a.
+  // modes with a second operand. Without windows, the Filter reads each operand once, and b must be
+  // as long as a.
   task filter_run(filter_au_cfg_t au, logic [31:0] reg0, logic [31:0] reg1, word_q_t a,
                   int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out,
-                  filter_threshold_t th = '0);
-    int unsigned out_bytes;
-    out_bytes = a.size() << size_out;
-    filter_buffer(FilterTxCh0, store(pack(a, size_a), $urandom_range(3)), size_a, a.size());
+                  filter_threshold_t th = '0, filter_windows_t windows = '0);
+    int unsigned length, count, results;
+    length  = (windows.count == 0) ? a.size() : 32'(windows.length);
+    count   = (windows.count == 0) ? 1 : 32'(windows.count);
+    results = filter_accumulates(au.mode) ? count : count * length;
+    filter_buffer(FilterTxCh0, store(pack(a, size_a), $urandom_range(3)), size_a, length,
+                  windows.address_a, count);
     if (filter_uses_b(au.mode)) begin
-      filter_buffer(FilterTxCh1, store(pack(b, size_b), $urandom_range(3)), size_b, b.size());
+      filter_buffer(FilterTxCh1, store(pack(b, size_b), $urandom_range(3)), size_b, length,
+                    windows.address_b, count);
     end
-    filter_buffer(FilterRxCh, alloc(out_bytes, $urandom_range(3)), size_out, a.size());
+    filter_buffer(FilterRxCh, alloc(results << size_out, $urandom_range(3)), size_out, results);
     write_reg(IdFilter + 1, FilterAuCfg, au);
     write_reg(IdFilter + 1, FilterAuReg0, reg0);
     write_reg(IdFilter + 1, FilterAuReg1, reg1);
@@ -640,11 +645,14 @@ class udma_env;
     wait_cycles(10);
   endtask
 
-  // Set up one channel of the Filter. base is the offset of its ADD register.
-  task filter_buffer(logic [6:0] base, l2_addr_t addr, int unsigned datasize, int unsigned count);
+  // Set up one channel of the Filter. base is the offset of its ADD register. Only an operand can
+  // have windows.
+  task filter_buffer(logic [6:0] base, l2_addr_t addr, int unsigned datasize, int unsigned length,
+                     filter_address_e address = FilterLinear, int unsigned windows = 1);
     write_reg(IdFilter + 1, base, L2Base | 32'(addr));
-    write_reg(IdFilter + 1, base + 7'h4, datasize);  // linear
-    write_reg(IdFilter + 1, base + 7'h8, count - 1);
+    write_reg(IdFilter + 1, base + 7'h4, {22'h0, address, 6'h0, 2'(datasize)});
+    write_reg(IdFilter + 1, base + 7'h8, length - 1);
+    if (address != FilterLinear) write_reg(IdFilter + 1, base + 7'hC, windows - 1);
   endtask
 
   // The low 1 << datasize bytes of each word
