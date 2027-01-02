@@ -65,7 +65,8 @@ module udma_filter_bincu
   	                                        : (s_input_data > cfg_threshold_i);
   	assign s_counter_of  = r_counter == cfg_counter_i;
 
-  	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of) : 1'b0;
+  	// Not at the start, when r_counter still holds the count of the previous operation
+  	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of & ~cmd_start_i) : 1'b0;
 
   	assign output_data_o = s_th_event ? 32'h1 : 32'h0;
   	assign output_valid_o = input_valid_i;

@@ -1,0 +1,26 @@
+# Copyright 2027 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# The ACT event comes at the start if COUNT equals the count of the previous operation.
+--- a/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
++++ b/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
+@@ -66,7 +66,7 @@
+   	assign s_counter_of  = r_counter == cfg_counter_i;
+ 
+   	// Not at the start, when r_counter still holds the count of the previous operation
+-  	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of & ~cmd_start_i) : 1'b0;
++  	assign act_event_o   = cfg_en_counter_i ? (s_counter_of & ~r_count_of) : 1'b0;
+ 
+   	assign output_data_o = s_th_event ? 32'h1 : 32'h0;
+   	assign output_valid_o = input_valid_i;

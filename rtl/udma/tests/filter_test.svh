@@ -117,9 +117,10 @@ class filter_test extends udma_test_base;
     th.datasize   = 2'(size);
     th.threshold  = filter_operand(result, size, use_signed);
     th.count_en   = count_en;
-    // Not the count that the last operation left in BINCU_VAL: that raises the ACT event at once.
-    do th.count_goal = 20'($urandom_range(a.size(), 1));
-    while (32'(th.count_goal) == env.sb.filter_ones);
+    // Half the time the count that the last operation left in BINCU_VAL, which must not raise the
+    // ACT event at the start.
+    if (env.sb.filter_ones != 0 && $urandom_range(1) == 1) th.count_goal = 20'(env.sb.filter_ones);
+    else th.count_goal = 20'($urandom_range(a.size(), 1));
     // Slow enough at times for the results to wait for L2: each must still be counted only once.
     env.l2_vif.grant_percent = $urandom_range(100, 20);
     if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, threshold 0x%08h, size %0d",

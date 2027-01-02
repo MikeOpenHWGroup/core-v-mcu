@@ -15,7 +15,7 @@
 # The threshold unit counts a result again in each cycle that it waits for L2.
 --- a/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
 +++ b/rtl/udma/udma_filter/rtl/udma_filter_bincu.sv
-@@ -98,7 +98,7 @@
+@@ -99,7 +99,7 @@
  			else
  			begin
  				r_count_of <= s_counter_of;

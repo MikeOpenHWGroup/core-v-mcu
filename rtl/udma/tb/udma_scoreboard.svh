@@ -729,7 +729,7 @@ class udma_scoreboard;
   function void predict_filter();
     filter_au_cfg_t au;
     logic [31:0]    reg0, reg1, a, b, result;
-    int unsigned    count, size_a, size_b, size_out;
+    int unsigned    count, size_a, size_b, size_out, last_ones;
     l2_addr_t       addr_a, addr_b, addr_out;
     bit             two;
     filter_threshold_t th;
@@ -753,6 +753,7 @@ class udma_scoreboard;
       tb_error("Filter: the scoreboard cannot predict this operation");
       return;
     end
+    last_ones = filter_ones;
     if (th.used) filter_ones = 0;
     for (int unsigned i = 0; i < count; i++) begin
       a = filter_operand(read_beat(addr_a + l2_addr_t'(i << size_a), size_a), size_a,
@@ -774,7 +775,7 @@ class udma_scoreboard;
     expected_events[filter_out.event_id]++;
     if (th.used) begin
       if (th.count_en && filter_ones >= 32'(th.count_goal)) expected_events[4*IdFilter+1]++;
-      cov.filter_threshold(th, two, au.use_signed, filter_ones);
+      cov.filter_threshold(th, two, au.use_signed, filter_ones, last_ones);
     end
     cov.filter(au, two, size_a, size_b, size_out, count, addr_a[1:0], addr_out[1:0]);
   endfunction

@@ -349,8 +349,7 @@ When an issue no longer occurs, the log says so and the entry should be removed.
 - SDIO and Camera have register checks only, with no data transfers.
 - These parts of the Filter are not tested: the modes that accumulate, bypass,
   address modes other than linear, and operands from a stream.
-  The threshold unit is not tested without writing its results to L2,
-  nor with a `COUNT` that equals the count left by the operation before.
+  The threshold unit is not tested without writing its results to L2.
   The Filter runs only in `filter_test`, and never together with other transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`
