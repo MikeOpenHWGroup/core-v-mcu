@@ -15,7 +15,7 @@
 # SHIFT copies bit 31 into an unsigned result, instead of shifting in zeros.
 --- a/rtl/udma/udma_filter/rtl/udma_filter_au.sv
 +++ b/rtl/udma/udma_filter/rtl/udma_filter_au.sv
-@@ -126,7 +126,7 @@
+@@ -127,7 +127,7 @@
      end
  
      // Shift in copies of the sign, or zeros if the result is unsigned

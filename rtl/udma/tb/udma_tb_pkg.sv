@@ -308,13 +308,17 @@ package udma_tb_pkg;
   // The values not listed are not tested, or use streams, which the SoC does not have.
   localparam logic [31:0] FilterTwoBuffers = 32'd0;
   localparam logic [31:0] FilterOneBuffer = 32'd2;
+  localparam logic [31:0] FilterTwoBuffersCount = 32'd4;  // no results in L2
+  localparam logic [31:0] FilterOneBufferCount = 32'd6;
   localparam logic [31:0] FilterTwoBuffersThreshold = 32'd8;
   localparam logic [31:0] FilterOneBufferThreshold = 32'd10;
 
   // The threshold unit replaces each result by 1 if it is above the threshold, or else by 0.
   // It can also count the ones, and raise the ACT event when there are count_goal of them.
+  // With count_only, the ones and zeros are not written to L2.
   typedef struct packed {
     logic        used;
+    logic        count_only;
     logic [31:0] threshold;
     logic [1:0]  datasize;    // compare the low 1, 2 or 4 bytes of each result
     logic        count_en;
@@ -345,10 +349,13 @@ package udma_tb_pkg;
                           FiltAccAxReg1, FiltAplusReg0});
   endfunction
 
-  // The value of FILT for an operation from L2 to L2
-  function automatic logic [31:0] filter_connection(filter_mode_e mode, bit threshold);
-    if (filter_uses_b(mode)) return threshold ? FilterTwoBuffersThreshold : FilterTwoBuffers;
-    return threshold ? FilterOneBufferThreshold : FilterOneBuffer;
+  // The value of FILT for an operation on operands from L2
+  function automatic logic [31:0] filter_connection(filter_mode_e mode, filter_threshold_t th);
+    bit two;
+    two = filter_uses_b(mode);
+    if (!th.used) return two ? FilterTwoBuffers : FilterOneBuffer;
+    if (th.count_only) return two ? FilterTwoBuffersCount : FilterOneBufferCount;
+    return two ? FilterTwoBuffersThreshold : FilterOneBufferThreshold;
   endfunction
 
   // An operand as the Filter calculates with it: 1 << datasize bytes, extended to 32 bits

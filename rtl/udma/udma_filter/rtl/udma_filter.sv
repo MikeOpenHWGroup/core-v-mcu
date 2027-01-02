@@ -152,6 +152,11 @@ module udma_filter
   logic [2:0] s_status;
   logic [2:0] r_status;
 
+  logic       s_busy_cha;
+  logic       s_busy_chb;
+  logic       s_busy_au;
+  logic       s_empty;
+
   logic       s_done_cha;
   logic       s_done_chb;
   logic       s_done_out;
@@ -227,7 +232,9 @@ module udma_filter
 
    assign filter_ready_o = s_filter_ready;
 
-  assign s_status = r_status | {!s_sel_out_valid,!s_sel_opb_valid,!s_sel_opa_valid}; //mask status of all the channels with their on/off status
+  // Without an output channel, the operation is done when the last result has been counted.
+  assign s_empty  = ~(s_busy_cha | s_busy_chb | s_busy_au);
+  assign s_status = r_status | {!s_sel_out_valid & s_empty,!s_sel_opb_valid,!s_sel_opa_valid}; //mask status of all the channels with their on/off status
   assign s_done   = &s_status;
   assign s_event  = s_done & ~r_done; //when all of them are done then rise the int
   assign eot_event_o = s_event;
@@ -443,6 +450,7 @@ module udma_filter
 
       .cmd_start_i      ( s_start_cha ),
       .cmd_done_o       ( s_done_cha  ),
+      .busy_o           ( s_busy_cha  ),
 
       .cfg_start_addr_i ( s_cfg_filter_tx_start_addr[0] ),
       .cfg_datasize_i   ( s_cfg_filter_tx_datasize[0]   ),
@@ -476,6 +484,7 @@ module udma_filter
       .tx_ch_ready_o    ( filter_tx_ch1_ready_o    ),
       .cmd_start_i      ( s_start_chb ),
       .cmd_done_o       ( s_done_chb  ),
+      .busy_o           ( s_busy_chb  ),
       .cfg_start_addr_i ( s_cfg_filter_tx_start_addr[1] ),
       .cfg_datasize_i   ( s_cfg_filter_tx_datasize[1]   ),
       .cfg_mode_i       ( s_cfg_filter_tx_mode[1]       ),
@@ -504,6 +513,7 @@ module udma_filter
         .cfg_reg0_i          ( s_cfg_au_reg0        ),
         .cfg_reg1_i          ( s_cfg_au_reg1        ),
         .cmd_start_i         ( s_cfg_filter_start   ),
+        .busy_o              ( s_busy_au            ),
         .operanda_data_i     ( s_operanda_data      ),
         .operanda_datasize_i ( s_operanda_datasize  ),
         .operanda_valid_i    ( s_operanda_valid     ),

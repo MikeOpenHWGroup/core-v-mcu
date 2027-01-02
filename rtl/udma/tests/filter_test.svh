@@ -14,8 +14,8 @@
 //
 // The uDMA Filter, from L2 to L2: every mode, signed and unsigned, with every data size, and random
 // lengths, alignments and L2 speeds. The operands are also read in sliding and circular windows.
-// Then the threshold unit, with one and two operands. The scoreboard checks the results and the
-// events.
+// Then the threshold unit, with one and two operands, with and without results in L2, and with a
+// second operation that waits for the first. The scoreboard checks the results and the events.
 // Included by udma_tests_pkg.
 
 class filter_test extends udma_test_base;
@@ -59,6 +59,14 @@ class filter_test extends udma_test_base;
           repeat (4) begin
             threshold(1'b0, size, s[0], count_en[0]);
             threshold(1'b1, size, s[0], count_en[0]);
+          end
+        end
+        repeat (4) begin
+          for (int two = 0; two < 2; two++) begin
+            threshold(two[0], size, s[0], 1'b1, .count_only(1'b1));
+            // Long enough for the second operation to be started before the first one ends
+            threshold(two[0], size, s[0], 1'b1, .count_only(1'b1), .length(200), .last(1'b0));
+            threshold(1'($urandom), size, s[0], 1'b1, .count_only(1'b1));
           end
         end
       end
@@ -139,8 +147,11 @@ class filter_test extends udma_test_base;
 
   // One operation on random data that goes through the threshold unit, which compares 1 << size
   // bytes of each result. The threshold is one of the results, so there is always one that equals
-  // it, and usually some above it.
-  task threshold(bit two_operands, int unsigned size, bit use_signed, bit count_en);
+  // it, and usually some above it. With count_only, no results go to L2. If this is not the last
+  // operation, return while it runs.
+  task threshold(bit two_operands, int unsigned size, bit use_signed, bit count_en,
+                 bit count_only = 1'b0, int unsigned length = $urandom_range(40, 2),
+                 bit last = 1'b1);
     filter_au_cfg_t    au;
     filter_threshold_t th;
     word_q_t           a, b;
@@ -155,7 +166,7 @@ class filter_test extends udma_test_base;
     reg1          = $urandom;
     size_a        = $urandom_range(2);
     size_b        = $urandom_range(2);
-    repeat ($urandom_range(40, 2)) begin
+    repeat (length) begin
       a.push_back($urandom);
       b.push_back($urandom);
     end
@@ -164,6 +175,7 @@ class filter_test extends udma_test_base;
                                                filter_operand(b[pick], size_b, use_signed),
                                                reg0, reg1), au);
     th.used       = 1'b1;
+    th.count_only = count_only;
     th.datasize   = 2'(size);
     th.threshold  = filter_operand(result, size, use_signed);
     th.count_en   = count_en;
@@ -175,10 +187,12 @@ class filter_test extends udma_test_base;
     env.l2_vif.grant_percent = $urandom_range(100, 20);
     if (env.sb.trace) tb_info($sformatf("Filter %s, signed %0d, threshold 0x%08h, size %0d",
                                         au.mode.name(), use_signed, th.threshold, size));
-    env.filter_run(au, reg0, reg1, a, size_a, b, size_b, $urandom_range(2), th);
-    check_status();
+    env.filter_start(au, reg0, reg1, a, size_a, b, size_b, $urandom_range(2), th);
+    if (!last) return;
+    env.filter_wait();
     env.read_reg(IdFilter + 1, FilterBincuVal, got);
     check_eq("Filter BINCU_VAL after an operation", got, env.sb.filter_ones);
+    check_status();
   endtask
 
   // STATUS bit 0 is set at the end of an operation, and writing 1 clears it.

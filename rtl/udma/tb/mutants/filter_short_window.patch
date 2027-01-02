@@ -15,7 +15,7 @@
 # Only the last mark in flight is kept, so short accumulation windows lose their start or end.
 --- a/rtl/udma/udma_core/rtl/common/io_tx_fifo_mark.sv
 +++ b/rtl/udma/udma_core/rtl/common/io_tx_fifo_mark.sv
-@@ -51,15 +51,13 @@
+@@ -53,15 +53,13 @@
      logic [LOG_BUFFER_DEPTH:0]      s_elements;    // number of elements in the buffer
      logic [LOG_BUFFER_DEPTH:0]      s_free_ele;    // number of free elements in the buffer
      logic [LOG_BUFFER_DEPTH:0]      r_inflight; 
@@ -35,7 +35,7 @@
      logic                           s_mark; 
      logic                           r_issof;
  
-@@ -96,26 +94,10 @@
+@@ -98,26 +96,10 @@
      assign s_free_ele = BUFFER_DEPTH - s_elements;
      assign s_stop_req = (s_free_ele == r_inflight);
  
@@ -66,7 +66,7 @@
  
      assign req_o = ready_o & ~s_stop_req;
  
-@@ -124,13 +106,34 @@
+@@ -128,13 +110,34 @@
          if (rstn_i == 1'b0)
          begin
              r_inflight <= 0;

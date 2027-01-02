@@ -50,6 +50,7 @@ module udma_filter_au
   input  logic           [31:0] cfg_reg1_i,
 
   input  logic                  cmd_start_i,
+  output logic                  busy_o,
 
   input  logic [DATA_WIDTH-1:0] operanda_data_i,
   input  logic            [1:0] operanda_datasize_i,
@@ -131,6 +132,7 @@ module udma_filter_au
     assign output_data_o  = s_outpostshift[31:0];
     assign output_valid_o = s_sum_acc ? r_accoutvalid : r_sample_out;
     assign output_datasize_o = operanda_datasize_i;
+    assign busy_o = r_sample_dly | r_sample_out | r_accoutvalid;
 
     assign s_mac = $signed(s_opa)*$signed(s_opb) + $signed(s_sum_inv ? -s_sum : s_sum);
 

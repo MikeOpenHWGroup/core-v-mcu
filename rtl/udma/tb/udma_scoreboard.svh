@@ -726,12 +726,13 @@ class udma_scoreboard;
 
   // The Filter starts: predict its L2 accesses, its results and its events. The operands must
   // have equally many windows, of equal length, and the results must be in linear order.
+  // The Filter can already be busy with one operation: the new one then waits for its event.
   function void predict_filter();
     filter_au_cfg_t au;
     logic [31:0]    reg0, reg1, a, b, result, sum;
     int unsigned    length, windows, results, size_a, size_b, size_out, last_ones;
     l2_addr_t       addr_a, addr_b, addr_out;
-    bit             two, accumulates;
+    bit             two, accumulates, queued;
     filter_threshold_t th;
     au       = get_shadow(IdFilter + 1, FilterAuCfg);
     reg0     = get_shadow(IdFilter + 1, FilterAuReg0);
@@ -746,14 +747,15 @@ class udma_scoreboard;
     size_out = filter_datasize(FilterRxCh);
     addr_out = l2_addr_t'(get_shadow(IdFilter + 1, FilterRxCh));
     th       = filter_threshold();
-    if (filter_a.busy() || filter_b.busy() || filter_out.busy() || au.bypass ||
-        filter_address(FilterTxCh0) == Filter2D || filter_address(FilterRxCh) != FilterLinear ||
-        filter_length(FilterRxCh) != results ||
+    queued   = filter_operations() == 1;
+    if (filter_operations() > 1 || au.bypass || filter_address(FilterTxCh0) == Filter2D ||
+        (!th.count_only && (filter_address(FilterRxCh) != FilterLinear ||
+                            filter_length(FilterRxCh) != results)) ||
         (two && (filter_address(FilterTxCh1) == Filter2D ||
                  filter_length(FilterTxCh1) != length ||
                  filter_windows(FilterTxCh1) != windows)) ||
         (th.used && th.count_en && th.count_goal == 0) ||
-        get_shadow(IdFilter + 1, FilterFilt) != filter_connection(au.mode, th.used)) begin
+        get_shadow(IdFilter + 1, FilterFilt) != filter_connection(au.mode, th)) begin
       tb_error("Filter: the scoreboard cannot predict this operation");
       return;
     end
@@ -779,18 +781,18 @@ class udma_scoreboard;
           result = 32'(filter_above(result, th, au.use_signed));
           if (th.count_en) filter_ones += result;
         end
-        for (int unsigned k = 0; k < (1 << size_out); k++) begin
+        for (int unsigned k = 0; !th.count_only && k < (1 << size_out); k++) begin
           filter_out.rx_expected.push_back(result[8*k +: 8]);
         end
       end
       filter_a.start(addr_a, length << size_a, 1 << size_a);
       if (two) filter_b.start(addr_b, length << size_b, 1 << size_b);
     end
-    filter_out.start(addr_out, results << size_out, 1 << size_out);
+    if (!th.count_only) filter_out.start(addr_out, results << size_out, 1 << size_out);
     expected_events[filter_out.event_id]++;
     if (th.used) begin
       if (th.count_en && filter_ones >= 32'(th.count_goal)) expected_events[4*IdFilter+1]++;
-      cov.filter_threshold(th, two, au.use_signed, filter_ones, last_ones);
+      cov.filter_threshold(th, two, au.use_signed, filter_ones, last_ones, queued);
     end
     addr_a = filter_window_addr(FilterTxCh0, 0);
     cov.filter(au, two, size_a, size_b, size_out, windows * length, addr_a[1:0], addr_out[1:0]);
@@ -800,12 +802,20 @@ class udma_scoreboard;
     end
   endfunction
 
+  // Operations of the Filter that have been started, but have not raised their event yet
+  function int unsigned filter_operations();
+    return expected_events[filter_out.event_id] - actual_events[filter_out.event_id];
+  endfunction
+
   // The settings of the threshold unit
   function filter_threshold_t filter_threshold();
     logic [31:0] connection, cnt;
     connection = get_shadow(IdFilter + 1, FilterFilt);
     cnt        = get_shadow(IdFilter + 1, FilterBincuCnt);
-    filter_threshold.used       = connection == FilterTwoBuffersThreshold ||
+    filter_threshold.count_only = connection == FilterTwoBuffersCount ||
+                                  connection == FilterOneBufferCount;
+    filter_threshold.used       = filter_threshold.count_only ||
+                                  connection == FilterTwoBuffersThreshold ||
                                   connection == FilterOneBufferThreshold;
     filter_threshold.threshold  = get_shadow(IdFilter + 1, FilterBincuTh);
     filter_threshold.datasize   = 2'(get_shadow(IdFilter + 1, FilterBincuSetup));

@@ -281,8 +281,12 @@ See [The plan and the SPI interface](#the-plan-and-the-spi-interface).
   It expects the operands to be read window by window, as one L2 transfer for each window.
 - The Filter's three channels have no events of their own.
   The scoreboard expects one event for the whole operation.
-  It can come before the last results are in L2, so `filter_run` waits for the results.
+  It can come before the last results are in L2, so `filter_wait` waits for both.
+- The Filter can hold one more operation while it runs one.
+  The scoreboard predicts it when it is started,
+  and its L2 accesses, results and event follow those of the first.
 - If the threshold unit is used, the scoreboard expects its ones and zeros in L2,
+  unless the operation only counts,
   and the ACT event if the count reaches `COUNT`.
   It keeps the count in `filter_ones`, for the test to compare with `BINCU_VAL`.
 - The scoreboard reports an error if a test uses a setting that it cannot predict.

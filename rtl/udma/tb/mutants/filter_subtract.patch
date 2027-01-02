@@ -15,9 +15,9 @@
 # The modes that subtract operand B (5, 10 and 14) add it instead, because s_sum_inv is not used.
 --- a/rtl/udma/udma_filter/rtl/udma_filter_au.sv
 +++ b/rtl/udma/udma_filter/rtl/udma_filter_au.sv
-@@ -132,7 +132,7 @@
-     assign output_valid_o = s_sum_acc ? r_accoutvalid : r_sample_out;
+@@ -134,7 +134,7 @@
      assign output_datasize_o = operanda_datasize_i;
+     assign busy_o = r_sample_dly | r_sample_out | r_accoutvalid;
  
 -    assign s_mac = $signed(s_opa)*$signed(s_opb) + $signed(s_sum_inv ? -s_sum : s_sum);
 +    assign s_mac = $signed(s_opa)*$signed(s_opb) + $signed({s_sum[31] & cfg_use_signed_i,s_sum});

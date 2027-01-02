@@ -612,13 +612,20 @@ class udma_env;
   // ------------------------------------------------------------------------------------------
   // Filter
   // ------------------------------------------------------------------------------------------
-  // Put operands into L2, run one operation on them, and wait until all results are in L2, which
-  // can be after the event. Each data size is 0, 1 or 2, for 1, 2 or 4 bytes. b is used only by the
-  // modes with a second operand. Without windows, the Filter reads each operand once, and b must be
-  // as long as a.
+  // Put operands into L2, and run one operation on them
   task filter_run(filter_au_cfg_t au, logic [31:0] reg0, logic [31:0] reg1, word_q_t a,
                   int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out,
                   filter_threshold_t th = '0, filter_windows_t windows = '0);
+    filter_start(au, reg0, reg1, a, size_a, b, size_b, size_out, th, windows);
+    filter_wait();
+  endtask
+
+  // The same without waiting for the end. The Filter can hold one more operation while it runs one.
+  // Each data size is 0, 1 or 2, for 1, 2 or 4 bytes. b is used only by the modes with a second
+  // operand. Without windows, the Filter reads each operand once, and b must be as long as a.
+  task filter_start(filter_au_cfg_t au, logic [31:0] reg0, logic [31:0] reg1, word_q_t a,
+                    int unsigned size_a, word_q_t b, int unsigned size_b, int unsigned size_out,
+                    filter_threshold_t th = '0, filter_windows_t windows = '0);
     int unsigned length, count, results;
     length  = (windows.count == 0) ? a.size() : 32'(windows.length);
     count   = (windows.count == 0) ? 1 : 32'(windows.count);
@@ -629,7 +636,9 @@ class udma_env;
       filter_buffer(FilterTxCh1, store(pack(b, size_b), $urandom_range(3)), size_b, length,
                     windows.address_b, count);
     end
-    filter_buffer(FilterRxCh, alloc(results << size_out, $urandom_range(3)), size_out, results);
+    if (!th.count_only) begin
+      filter_buffer(FilterRxCh, alloc(results << size_out, $urandom_range(3)), size_out, results);
+    end
     write_reg(IdFilter + 1, FilterAuCfg, au);
     write_reg(IdFilter + 1, FilterAuReg0, reg0);
     write_reg(IdFilter + 1, FilterAuReg1, reg1);
@@ -638,11 +647,25 @@ class udma_env;
       write_reg(IdFilter + 1, FilterBincuCnt, {th.count_en, 11'h0, th.count_goal});
       write_reg(IdFilter + 1, FilterBincuSetup, 32'(th.datasize));
     end
-    write_reg(IdFilter + 1, FilterFilt, filter_connection(au.mode, th.used));
+    write_reg(IdFilter + 1, FilterFilt, filter_connection(au.mode, th));
     write_reg(IdFilter + 1, FilterCmd, 32'h1);
     wait_cycles(1);
-    wait_channel(sb.filter_out, 20000);
-    wait_cycles(10);
+  endtask
+
+  // Wait for the event of every operation, and then for the last results to reach L2. If there are
+  // none, return at the event, so that a test can check that the count is final by then.
+  task filter_wait();
+    int unsigned n;
+    n = 0;
+    while (sb.filter_operations() != 0 && n < 20000) begin
+      wait_cycles(1);
+      n++;
+    end
+    if (sb.filter_operations() != 0) tb_error("timeout waiting for the Filter's event");
+    if (sb.filter_out.busy()) begin
+      wait_channel(sb.filter_out, 20000);
+      wait_cycles(10);
+    end
   endtask
 
   // Set up one channel of the Filter. base is the offset of its ADD register. Only an operand can

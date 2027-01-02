@@ -31,6 +31,8 @@ module io_tx_fifo_mark
 
     input  logic                    clr_i,
 
+    output logic                    busy_o,        // data is in flight or in the buffer
+
     output logic                    req_o,
     input  logic                    gnt_i,
     input  logic                    sof_i,
@@ -118,6 +120,8 @@ module io_tx_fifo_mark
     end
 
     assign req_o = ready_o & ~s_stop_req;
+
+    assign busy_o = (r_inflight != 0) | valid_o;
 
     always_ff @(posedge clk_i, negedge rstn_i)
     begin: elements_sequential

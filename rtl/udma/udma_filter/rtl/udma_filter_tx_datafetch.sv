@@ -45,6 +45,7 @@ module udma_filter_tx_datafetch
 
     input  logic                      cmd_start_i,
     output logic                      cmd_done_o,
+    output logic                      busy_o,
 
     input  logic [L2_AWIDTH_NOAL-1:0] cfg_start_addr_i,
     input  logic                [1:0] cfg_datasize_i,
@@ -94,6 +95,7 @@ module udma_filter_tx_datafetch
     logic                  s_is_sof_next;
     logic                  s_is_eof;
     logic                  r_issof;
+    logic                  s_fifo_busy;
     
     enum logic [1:0] {ST_IDLE, ST_RUNNING } r_state,s_state;
 
@@ -113,6 +115,7 @@ module udma_filter_tx_datafetch
     assign stream_eof_o     = s_evnt_eof;
 
     assign cmd_done_o = s_done;
+    assign busy_o     = s_running | s_fifo_busy;
 
     io_tx_fifo_mark #(
       .DATA_WIDTH(DATA_WIDTH),
@@ -121,6 +124,7 @@ module udma_filter_tx_datafetch
         .clk_i   ( clk_i            ),
         .rstn_i  ( resetn_i         ),
         .clr_i   ( 1'b0             ),
+        .busy_o  ( s_fifo_busy      ),
         .sof_i   ( s_is_sof         ),
         .eof_i   ( s_is_eof         ),
         .data_o  ( s_data_int       ),

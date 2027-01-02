@@ -110,7 +110,7 @@ The tests are in `rtl/udma/tests`:
 | `i2c_test` | Writes, reads with repeated START, transfers up to the maximum repeat count, a target that does not answer, and bytes that arrive late from L2 |
 | `i2c_bus_test` | I2C at 100 kHz and 400 kHz: 10-bit addresses, command lists split over several transfers, repeat count 0, waits for a time or an event, clock stretching, arbitration and soft reset; see below |
 | `core_test` | Continuous mode on every UART, QSPI and I2C channel; `CLR` on the UART and QSPI RX channels and the UART TX channel; QSPI transfers whose size is not a multiple of `DATASIZE`; and unaligned QSPI command lists; see below |
-| `filter_test` | The uDMA Filter, from L2 to L2: every mode, signed and unsigned, with all data sizes and alignments; sliding and circular windows; the threshold unit; and the `STATUS` flag; see below |
+| `filter_test` | The uDMA Filter, on operands from L2: every mode, signed and unsigned, with all data sizes and alignments; sliding and circular windows; the threshold unit; and the `STATUS` flag; see below |
 | `concurrent_test` | The UART, QSPI and I2C tests on both instances of each, all at once |
 | `random_test` | Random transfers on all six instances at once, with a random L2 grant rate; see below |
 
@@ -195,6 +195,9 @@ because several of those can be on their way from L2 at once.
 The test also covers the threshold unit,
 which writes 1 for each result above a threshold and 0 for the others, and can count the ones.
 The threshold is always one of the results, so that a result equal to it is tested too.
+Some operations only count, and write nothing to L2.
+Their count must be final when the end-of-transfer event comes,
+and must not be disturbed by an operation that was started before the last one ended.
 What it leaves out is listed under [Limits](#limits).
 
 ### Random transfers
@@ -352,8 +355,8 @@ When an issue no longer occurs, the log says so and the entry should be removed.
 - SDIO and Camera have register checks only, with no data transfers.
 - These parts of the Filter are not tested: bypass, the 2D address modes,
   and operands from a stream.
-  The threshold unit is not tested without writing its results to L2,
-  nor with windows or the modes that accumulate.
+  The threshold unit is not tested with windows or the modes that accumulate.
+  An operation is started while another one runs only if both of them just count.
   The Filter runs only in `filter_test`, and never together with other transfers.
 - The SDIO command registers are write-only, so their contents are not checked.
 - Event matching on `event_data_i` (`REG_CFG_EVT`) is tested only with `SPI_CMD_WAIT`

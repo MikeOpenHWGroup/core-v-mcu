@@ -1,0 +1,26 @@
+# Copyright 2027 Eclipse Foundation
+#
+# This repository and the accompanying materials are made available under
+# the terms of the Solderpad-2.1 License which accompanies this
+# distribution, and is available at https://solderpad.org/licenses/SHL-2.1/
+#
+# AI Disclosure: This file was largely AI-generated. The AI-generated
+# portions are made available under CC0-1.0 and not subject to the
+# repository's license. The human contributor has reviewed and verified
+# that the content is correct.
+#
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 AND CC0-1.0
+# Assisted-by: Anthropic Claude Opus 5.6
+#
+# Operations without results in L2 raise their event before the count is final.
+--- a/rtl/udma/udma_filter/rtl/udma_filter.sv
++++ b/rtl/udma/udma_filter/rtl/udma_filter.sv
+@@ -234,7 +234,7 @@
+ 
+   // Without an output channel, the operation is done when the last result has been counted.
+   assign s_empty  = ~(s_busy_cha | s_busy_chb | s_busy_au);
+-  assign s_status = r_status | {!s_sel_out_valid & s_empty,!s_sel_opb_valid,!s_sel_opa_valid}; //mask status of all the channels with their on/off status
++  assign s_status = r_status | {!s_sel_out_valid,!s_sel_opb_valid,!s_sel_opa_valid}; //mask status of all the channels with their on/off status
+   assign s_done   = &s_status;
+   assign s_event  = s_done & ~r_done; //when all of them are done then rise the int
+   assign eot_event_o = s_event;
